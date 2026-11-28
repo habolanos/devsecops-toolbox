@@ -7,7 +7,7 @@
 
 ## Versión Actual
 
-**`1.9.92`** — 2026-11-27
+**`1.9.93`** — 2026-11-27
 
 ---
 
@@ -15,6 +15,7 @@
 
 | Fecha | Versión | Descripción | Archivos / Scope |
 |-------|---------|-------------|----------------|
+| 2026-11-27 | **1.9.93** | **Nuevo template `pipe_cd_remove_variable.yaml`** (Tool 41) — elimina variables de pipelines CD via `action: "remove"` en `update.variables`: scope `release` (default, `definition.variables`) y scope `environment` con `stage` exacto (`environments[].variables`, una regla por stage). Si la variable no existe en el scope → warning y se omite (sin PUT). Verificado end-to-end con UpdateEngine. | `scm/templates/pipe_cd_remove_variable.yaml`, `scm/templates/README.md`, `scm/README.md`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-11-27 | **1.9.92** | **Pipeline Updater: `replace_agent_pools` con filtro de stages** — `options.replace_agent_pools` acepta formato estructurado `mappings` + `stages` opcional (criterios `name` con wildcards y `pattern` regex `re.match`, misma semántica que `search.stages`, lógica OR) para limitar el reemplazo de `queueId` a stages específicos; el formato plano sigue aplicando a todos (backward compatible). Regex inválido en `stages` aborta el parseo (fail-fast). Modelo `ReplaceAgentPools.stage_filters`; engine filtra environments antes de reemplazar. Templates nuevos `pipe_cd_replace_agent_pools_{all,stages}.yaml`. pipeline_updater v1.8.35. Tests: 15 | `scm/azdo/pipeline_updater/{models,template_parser,update_engine,__init__}.py`, `scm/azdo/pipeline_updater/test_replace_agent_pools.py`, `scm/templates/pipe_cd_replace_agent_pools_{all,stages}.yaml`, `scm/azdo/pipeline_updater/README.md`, `scm/templates/README.md`, `README.version.md`, `VERSION` |
 | 2026-11-25 | **1.9.91** | **Opción 15: separación limpia en 2 archivos** — el inventario principal deja de emitir `tasksContentPerStage_*` y `taskContent_<stage>_<N>` (detalle por task duplicado que inflaba el xlsx a ~6,100 columnas/51MB, raíz del OOM y del proceso "colgado"). El row conserva solo listas ligeras por stage (`tasksPerStage_`, `taskNamesPerStage_`, `taskVersionsPerStage_`, `taskDetailPerStage_`, `agentPerStage_`); todo el detalle por task (inputs, `$(var)` resueltas, atributos) vive exclusivamente en `cd_detailed_tasks_*` (una fila por workflowTask). Eliminadas las funciones `_stage_task_columns`/`_stage_task_contents`. cd_detailed v1.0.16. Tests: 69 | `scm/azdo/cicd_inventory_cd_detailed.py`, `scm/tests/unit/test_azdo_projects_config.py`, `README.version.md`, `VERSION` |
 | 2026-11-25 | **1.9.90** | **Opción 15: fix `PermissionError` en hoja Charts + guard OOM** — `_add_charts_sheet` reescribía el xlsx in-place tras `load_workbook`; en `/mnt/c` (DrvFS) la apertura para escritura fallaba con `PermissionError` por locks transitorios (antivirus/indexador sobre el archivo recién creado). Ahora: `wb.close()`, save a `.tmp.xlsx` + `os.replace` con 3 reintentos. Además la hoja Charts se omite cuando `filas×cols > _XLSX_STREAM_CELLS` (recargar ~12M celdas reintroduciría el pico de RAM que el write-only evitó) y su fallo ya no tumba el export (warn + continúa). cd_detailed v1.0.15. Tests: 75 | `scm/azdo/cicd_inventory_cd_detailed.py`, `README.version.md`, `VERSION` |

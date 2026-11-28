@@ -323,6 +323,38 @@ options:
 
 ---
 
+### **pipe_cd_remove_variable.yaml** 🆕
+Eliminar una variable de un pipeline CD.
+
+**Uso**:
+```bash
+python scm/main.py
+# Seleccionar: Azure DevOps → Tool 41
+# Ingresar: scm/templates/pipe_cd_remove_variable.yaml
+```
+
+**Características**:
+- Usa `action: "remove"` en `update.variables`
+- `scope: "release"` (default): elimina de `definition.variables` (global del pipeline)
+- `scope: "environment"` + `stage`: elimina de `environments[].variables` de un stage específico (una regla por stage, `stage` es nombre exacto — no soporta wildcards)
+- Si la variable no existe en el scope → warning, se omite (no falla, sin PUT)
+- Los cambios se registran con tipo `variable_remove`
+
+**Ejemplo**:
+```yaml
+update:
+  variables:
+    - name: "VARIABLE_A_ELIMINAR"
+      action: "remove"
+      scope: "release"
+    - name: "VARIABLE_A_ELIMINAR"
+      action: "remove"
+      scope: "environment"
+      stage: "QA"
+```
+
+---
+
 ## 🚀 Cómo Usar
 
 ### **Templates para Tool 41 (Pipeline Updater Template)**
@@ -545,6 +577,7 @@ Para más información sobre el formato de templates, consulta:
 
 | Versión | Fecha | Cambios |
 |---|---|---|
+| 1.2.13 | 2026-11-27 | Feature: Nuevo template `pipe_cd_remove_variable.yaml` — elimina variables de pipelines CD via `action: "remove"` en `update.variables` (scope `release` y scope `environment` con `stage`) |
 | 1.2.12 | 2026-11-27 | Feature: Nuevos templates `pipe_cd_replace_agent_pools_all.yaml` (reemplazo de queueId en todos los stages) y `pipe_cd_replace_agent_pools_stages.yaml` (filtro por stage con `name`/`pattern`, formato estructurado `stages` + `mappings`) |
 | 1.2.11 | 2026-09-07 | Feature: Documentación completa de template `release_update_task_script_and_contents.yaml` (Tool 42) con ejemplos y resultados esperados |
 | 1.2.10 | 2026-09-07 | Fix: Corregir path `inputs.Contents` a `inputs.contents` (lowercase) en template |
@@ -559,6 +592,6 @@ Para más información sobre el formato de templates, consulta:
 | 1.2.1 | 2026-09-07 | Agregado template `pipe_cd_update_task_script_and_contents.yaml` |
 | 1.2 | 2026-08-09 | Templates iniciales listos para usar |
 
-**Versión**: 1.2.12  
+**Versión**: 1.2.13  
 **Última actualización**: 2026-11-27  
 **Estado**: ✅ Listos para usar
