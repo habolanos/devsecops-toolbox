@@ -830,3 +830,38 @@ class TestTuiDependency:
         src = inspect.getsource(_try_run_tui)
         assert "_ensure_textual()" in src
         assert src.index("_ensure_textual()") < src.index("import ToolboxApp")
+
+    @pytest.mark.unit
+    def test_ensure_textual_reintenta_break_system_packages(self, monkeypatch):
+        """PEP 668: si el pip install plano falla, reintenta con
+        --user --break-system-packages (Ubuntu >=23.04 externally-managed)."""
+        import subprocess
+        from scm import main as scm_main
+        monkeypatch.setitem(sys.modules, "textual", None)  # fuerza ImportError
+        calls = []
+
+        def _fake_check_call(args, **kw):
+            calls.append(args)
+            if "--break-system-packages" not in args:
+                raise subprocess.CalledProcessError(1, args)
+
+        monkeypatch.setattr(scm_main.subprocess, "check_call", _fake_check_call)
+        assert scm_main._ensure_textual() is True
+        assert len(calls) == 2
+        assert "--user" in calls[1] and "--break-system-packages" in calls[1]
+
+    @pytest.mark.unit
+    def test_ensure_textual_falla_si_ambos_intentos_fallan(self, monkeypatch):
+        """Si ningún intento de pip funciona retorna False (caída al clásico)."""
+        import subprocess
+        from scm import main as scm_main
+        monkeypatch.setitem(sys.modules, "textual", None)
+        calls = []
+
+        def _always_fail(args, **kw):
+            calls.append(args)
+            raise subprocess.CalledProcessError(1, args)
+
+        monkeypatch.setattr(scm_main.subprocess, "check_call", _always_fail)
+        assert scm_main._ensure_textual() is False
+        assert len(calls) == 2

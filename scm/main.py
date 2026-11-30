@@ -83,7 +83,7 @@ if RICH_AVAILABLE:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.38"
+__version__ = "1.8.39"
 __author__ = "Harold Adrian"
 __description__ = "DevSecOps Toolbox - Launcher Principal"
 
@@ -938,12 +938,18 @@ def _ensure_textual() -> bool:
 
     print("📦 Instalando textual para la TUI (interfaz mejorada)...")
     pip_args = [sys.executable, "-m", "pip", "install", "-q", "textual>=8.2.0,<9.0"]
-    try:
-        subprocess.check_call(pip_args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print("✅ textual instalado correctamente.\n")
-        return True
-    except subprocess.CalledProcessError:
-        return False
+    # PEP 668 (Ubuntu >=23.04): pip rechaza instalar fuera de venv; se reintenta
+    # con --user --break-system-packages, el mismo escape del instalador.
+    for extra in ([], ["--user", "--break-system-packages"]):
+        try:
+            subprocess.check_call(pip_args + extra,
+                                  stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL)
+            print("✅ textual instalado correctamente.\n")
+            return True
+        except subprocess.CalledProcessError:
+            continue
+    return False
 
 
 def _try_run_tui() -> bool:

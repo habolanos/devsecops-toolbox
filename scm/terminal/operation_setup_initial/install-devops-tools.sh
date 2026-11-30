@@ -8,7 +8,7 @@ echo "============================================================"
 
 export DEBIAN_FRONTEND=noninteractive
 
-echo "[1/10] Installing base packages..."
+echo "[1/11] Installing base packages..."
 
 sudo apt-get update
 sudo apt --fix-broken install
@@ -33,7 +33,7 @@ sudo apt-get install -y \
   rustc \
   cargo
 
-echo "[2/10] Configuring pipx..."
+echo "[2/11] Configuring pipx..."
 
 pipx ensurepath || true
 export PATH="$HOME/.local/bin:$PATH"
@@ -42,7 +42,36 @@ if ! grep -q 'HOME/.local/bin' "$HOME/.bashrc" 2>/dev/null; then
     echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
 fi
 
-echo "[3/10] Configuring Google Cloud repository..."
+echo "[3/11] Installing Python requirements (TUI + toolbox tools)..."
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+
+PIP_FLAGS=()
+# --user solo fuera de venv (pip lo rechaza dentro de un entorno virtual)
+if [ -z "${VIRTUAL_ENV:-}" ]; then
+    PIP_FLAGS+=(--user)
+fi
+# Ubuntu >=23.04 marca el entorno como externally-managed (PEP 668):
+# pip rechaza instalar fuera de un venv salvo con --break-system-packages.
+if ls /usr/lib/python3*/EXTERNALLY-MANAGED >/dev/null 2>&1; then
+    PIP_FLAGS+=(--break-system-packages)
+fi
+
+# Núcleo mínimo del launcher y la TUI (garantizado aunque el repo no esté completo)
+python3 -m pip install "${PIP_FLAGS[@]}" --upgrade \
+  "rich>=13.0.0" "textual>=8.2.0,<9.0" "requests>=2.28.0" "pyyaml>=6.0"
+
+# Todos los requirements*.txt del repo (cada tool puede declarar los suyos)
+if [ -d "$REPO_ROOT/scm" ]; then
+    while IFS= read -r req_file; do
+        echo "  -> ${req_file#"$REPO_ROOT"/}"
+        if ! python3 -m pip install "${PIP_FLAGS[@]}" --upgrade -r "$req_file"; then
+            echo "  WARN: fallo $req_file (se continua)"
+        fi
+    done < <(find "$REPO_ROOT" -type f -name "requirements*.txt" | sort)
+fi
+
+echo "[4/11] Configuring Google Cloud repository..."
 
 sudo mkdir -p /usr/share/keyrings
 
@@ -55,18 +84,18 @@ echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.clou
 
 sudo apt-get update
 
-echo "[4/10] Installing gcloud, kubectl and GKE auth plugin..."
+echo "[5/11] Installing gcloud, kubectl and GKE auth plugin..."
 
 sudo apt-get install -y \
   google-cloud-cli \
   google-cloud-cli-gke-gcloud-auth-plugin \
   kubectl
 
-echo "[5/10] Installing Helm..."
+echo "[6/11] Installing Helm..."
 
 curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
 
-echo "[6/10] Installing K9s..."
+echo "[7/11] Installing K9s..."
 
 ARCH=$(dpkg --print-architecture)
 
@@ -91,7 +120,7 @@ sudo apt-get install -y "/tmp/${K9S_PACKAGE}"
 
 rm -f "/tmp/${K9S_PACKAGE}"
 
-echo "[7/10] Installing PowerShell..."
+echo "[8/11] Installing PowerShell..."
 
 source /etc/os-release
 
@@ -105,7 +134,7 @@ rm -f /tmp/packages-microsoft-prod.deb
 sudo apt-get update
 sudo apt-get install -y powershell
 
-echo "[8/10] Installing AWS CLI v2..."
+echo "[9/11] Installing AWS CLI v2..."
 
 case "$ARCH" in
   amd64)
@@ -124,11 +153,11 @@ unzip -q -o /tmp/awscliv2.zip -d /tmp
 sudo /tmp/aws/install --update
 rm -rf /tmp/awscliv2.zip /tmp/aws
 
-echo "[9/10] Installing Azure CLI..."
+echo "[10/11] Installing Azure CLI..."
 
 curl -fsSL https://aka.ms/InstallAzureCLIDeb | sudo bash
 
-echo "[10/10] Validating installations..."
+echo "[11/11] Validating installations..."
 
 echo
 printf "%-25s %s\n" "TOOL" "VERSION"
@@ -145,6 +174,8 @@ printf "%-25s %s\n" "jq" "$(jq --version 2>/dev/null || echo FAILED)"
 printf "%-25s %s\n" "Python" "$(python3 --version 2>/dev/null || echo FAILED)"
 printf "%-25s %s\n" "pip" "$(python3 -m pip --version 2>/dev/null | cut -d' ' -f1-2 || echo FAILED)"
 printf "%-25s %s\n" "pipx" "$(pipx --version 2>/dev/null || echo FAILED)"
+printf "%-25s %s\n" "Python rich" "$(python3 -c 'import rich; print(rich.__version__)' 2>/dev/null || echo FAILED)"
+printf "%-25s %s\n" "Python textual" "$(python3 -c 'import textual; print(textual.__version__)' 2>/dev/null || echo FAILED)"
 printf "%-25s %s\n" "Node.js" "$(node --version 2>/dev/null || echo FAILED)"
 printf "%-25s %s\n" "npm" "$(npm --version 2>/dev/null || echo FAILED)"
 printf "%-25s %s\n" "Go" "$(go version 2>/dev/null || echo FAILED)"

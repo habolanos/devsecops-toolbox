@@ -203,14 +203,15 @@ rol **SCM DevOps Engineer**. Instala y valida automáticamente cada herramienta.
 |------|--------------|
 | 1 | Paquetes base: `git`, `curl`, `wget`, `jq`, `unzip`, `python3`, `pip`, `pipx`, `nodejs`, `kubectx` |
 | 2 | `pipx ensurepath` + `~/.local/bin` en `PATH` (persistente en `.bashrc`) |
-| 3 | Repositorio APT de Google Cloud (keyring + source list) |
-| 4 | `google-cloud-cli`, `kubectl`, `gke-gcloud-auth-plugin` |
-| 5 | `helm` (script oficial get-helm-3) |
-| 6 | `k9s` (.deb para amd64/arm64 desde GitHub releases) |
-| 7 | `powershell` (repo APT de Microsoft, `pwsh`) |
-| 8 | `aws cli` v2 (instalador oficial zip, amd64/arm64) |
-| 9 | `azure cli` (`az`, script oficial aka.ms/InstallAzureCLIDeb) |
-| 10 | Validación: tabla de versiones de cada herramienta |
+| 3 | **Python requirements**: núcleo TUI (`rich`, `textual`, `requests`, `pyyaml`) + todos los `requirements*.txt` del repo; usa `--user --break-system-packages` en Ubuntu ≥23.04 (PEP 668) |
+| 4 | Repositorio APT de Google Cloud (keyring + source list) |
+| 5 | `google-cloud-cli`, `kubectl`, `gke-gcloud-auth-plugin` |
+| 6 | `helm` (script oficial get-helm-3) |
+| 7 | `k9s` (.deb para amd64/arm64 desde GitHub releases) |
+| 8 | `powershell` (repo APT de Microsoft, `pwsh`) |
+| 9 | `aws cli` v2 (instalador oficial zip, amd64/arm64) |
+| 10 | `azure cli` (`az`, script oficial aka.ms/InstallAzureCLIDeb) |
+| 11 | Validación: tabla de versiones de cada herramienta (incluye `Python rich`/`textual`) |
 
 #### Uso
 
@@ -339,6 +340,7 @@ script como fallback.
 
 | Fecha | Versión | Cambio | Archivos |
 |-------|---------|--------|---------|
+| 2026-11-30 | 1.0.10 | **Script 8: instala los requirements Python (fix TUI no cargaba)** — nuevo paso 3/11 en `install-devops-tools.sh`: instala el núcleo del launcher/TUI (`rich`, `textual`, `requests`, `pyyaml`) y luego **todos** los `requirements*.txt` del repo (`find` desde la raíz, continúa si alguno falla). Detecta `EXTERNALLY-MANAGED` (PEP 668, Ubuntu ≥23.04) y agrega `--user --break-system-packages` — sin esto `pip install` abortaba el script y `_ensure_textual()` fallaba en runtime, cayendo silenciosamente al menú clásico ("no les carga el nuevo entorno"). Validación final suma `Python rich`/`textual`. Además `_ensure_textual()` (main.py) reintenta con esos flags. main.py v1.8.39. Tests: +2 | `operation_setup_initial/install-devops-tools.sh`, `scm/main.py`, `scm/tests/unit/test_main.py`, `README.md` |
 | 2026-11-23 | 1.0.9 | **Script 11: GKE Failed Pods — Scale to Zero** — `gestor_pods_diario.sh` renombrado a `gke-failed-pods-scaler.sh` y mejorado: bitácora al outcome global (era `/home/steven/` hardcodeado) con `result=ok|error`, clústeres descubiertos del kubeconfig (contextos `gke_*`, env/equipo derivados del project-id; tabla embebida solo como fallback), menús dinámicos por proyecto/ambiente, fix del check de contexto (`get-contexts -o name`), `timeout` opcional, args `--project`/`--env`/`--scan-only` para uso no interactivo, guard `source` para tests. Registrado como opción 11; `prepare_env_from_config` ahora inyecta `DEVSECOPS_OUTPUT_DIR` resuelto a todos los hijos. `tools.py` (terminal) v1.8.36. Tests en `test_terminal_tools.py`. | `gke-failed-pods-scaler.sh` (renombrado), `tools.py`, `README.md`, `scm/tests/unit/test_terminal_tools.py` |
 | 2026-10-09 | 1.0.8 | **Script 8: +PowerShell, AWS CLI v2 y Azure CLI** — El instalador `install-devops-tools.sh` agrega 3 pasos: PowerShell vía repo APT de Microsoft (`pwsh`), AWS CLI v2 vía instalador oficial zip (x86_64/aarch64) y Azure CLI vía `aka.ms/InstallAzureCLIDeb`. Validación final incluye las 3 herramientas. `tools.py` (terminal) v1.8.33. | `operation_setup_initial/install-devops-tools.sh`, `tools.py`, `README.md` |
 | 2026-10-04 | 1.0.7 | **Script 10: AzDO SCM Inspection Violations** — `inspection_errors.sh` registrado en el launcher (prompts: pipeline/`--all`, severidad, stage, `--release`, `--keep-logs`). El script ahora resuelve salida al outcome global (`DEVSECOPS_OUTPUT_DIR` → `global.output_dir` → `scm/outcome`) y lee credenciales de `config.json` (`azdo.pat`/`organization`/`project`) como fallback de las env vars. `prepare_env_from_config` también inyecta `AZDO_*` al hijo. Tests en `test_terminal_tools.py`. | `azdo_check_scm_inspection/inspection_errors.sh`, `tools.py`, `README.md` |
