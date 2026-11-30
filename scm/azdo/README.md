@@ -1542,6 +1542,70 @@ Exit code: `0` si TODO EN ORDEN, `1` si hay ítems a revisar.
 
 ---
 
+### 17 · CD Variable Audit — opción 51 — `azdo_cd_variable_audit.py`
+
+**Objetivo:** auditar el uso de variables en pipelines CD y validar la
+tokenización del manifiesto contra el último release efectivo.
+
+#### Qué hace
+
+**Fase 1 — estática (por release definition):**
+
+- **DEFINIDAS**: `definition.variables` (scope `release`),
+  `environments[].variables` (scope `environment:<stage>`) y variables de
+  `variableGroups` linkeados global y por stage (scope `group:<nombre>`;
+  1 llamada a `/_apis/distributedtask/variablegroups`; secretas → `None`).
+- **USADAS**: referencias `$(x)`, `#{x}#` y `variables['x']` en
+  `deployPhases[].workflowTasks[].inputs` (todos los campos, recursivo),
+  `deploymentInput.tasks[].inputs`, `condition` de tasks y **valores de
+  otras variables** (referencias anidadas).
+- **Clasificación**: `used` / `unused` (candidatas a `action: remove` con
+  el template `pipe_cd_remove_variable.yaml`) / `group_unused` (sección
+  aparte: expuestas por un group linkeado) / `unresolved` (referenciadas
+  sin definición — quedan literales en runtime; excluye built-ins
+  `Release.*`, `System.*`, `Agent.*`, `Build.*`, `Pipeline.*`…).
+- Detecta tasks de **Replace Tokens** en la definición (por taskId,
+  nombre de la task o displayName).
+
+**Fase 2 — último release efectivo del stage (default `production`):**
+
+- `release.variables`: valores realmente encolados → columna `in_release`.
+- Logs de tasks que matchean `--task-patterns` (default
+  `replacetoken|tokeniz|k8.?manifest|show.?manifest`):
+  - tokens `#{x}#` / `$(x)` / `{{x}}` **sin renderizar** → `UNRENDERED_TOKENS`;
+  - `variable not found: X` de replacetokens → `VAR_NOT_FOUND`.
+
+#### Argumentos
+
+| Flag | Default | Descripción |
+|---|---|---|
+| `--definition-ids` | `all` | ID(s), substring de nombre o `all` |
+| `--stage-name` | `production` | Stage cuyos logs se auditan |
+| `--all-stages` | off | Logs de **todos** los environments del último release |
+| `--task-patterns` | `replacetoken\|tokeniz\|k8.?manifest\|show.?manifest` | Regex de tasks a auditar |
+| `--no-logs` | off | Solo análisis estático (sin descargar logs) |
+| `--threads` | `4` | Pipelines en paralelo |
+| `--severity` | `NONE` | Filtro de severidad en el resumen |
+| `--show-skipped` | off | Paneles de pipelines con error |
+| `--output` | — | `json`/`csv`/`html`/`excel`/`both`/`all` extra en `outcome/` |
+
+Salida por defecto en `outcome/`: JSON + HTML (vía `azdo_default_export`),
+**`.xlsx` resumen** (mismo layout de filas del JSON) y **`.csv` detalle**
+por variable/refs/tokens (columnas `DEFINITION_ID…STATE,NOTES`).
+
+#### Ejemplo
+
+```bash
+python azdo_cd_variable_audit.py --definition-ids 3670
+python azdo_cd_variable_audit.py --definition-ids "wms" --all-stages --no-logs
+```
+
+Exit code: `0` sin hallazgos ≥ MEDIUM, `2` si hay MEDIUM/HIGH/CRITICAL.
+
+Tests: `scm/tests/unit/test_azdo_cd_variable_audit.py` (50).
+
+---
+
 ## API REST de Azure DevOps
 
 | Recurso | Versión API |
@@ -1630,6 +1694,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-11-30 | 1.9.95 | **Opción 51: CD Variable Audit** — nueva tool `azdo_cd_variable_audit.py`: auditoría de variables en pipelines CD en 2 fases. Fase estática: vars definidas (release/stage/variableGroups via `/_apis/distributedtask/variablegroups`) vs usadas (`$(x)`, `#{x}#`, `variables['x']` en inputs/conditions de workflowTasks y deploymentInput.tasks, y refs anidadas en valores de variables) → clasificación `used`/`unused`/`group_unused`/`unresolved` (built-ins `Release.*`/`System.*` excluidos). Fase release: vars del último release efectivo del stage + logs de tasks de tokenización (`--task-patterns`) → tokens `#{x}#`/`$(x)`/`{{x}}` sin renderizar y `variable not found` de replacetokens. Flags `--stage-name`, `--all-stages`, `--no-logs`, `--threads`, `--severity`, `--show-skipped`. Reusa `AzdoClient` del remediator y helpers de `azdo_release_manifest_drift`. azdo_cd_variable_audit v1.0.0. Tests: 50 | `scm/azdo/azdo_cd_variable_audit.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_cd_variable_audit.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-11-27 | 1.9.93 | **Pipeline Updater (41): nuevo template `pipe_cd_remove_variable.yaml`** — elimina variables de pipelines CD via `action: "remove"` en `update.variables`: scope `release` (default, `definition.variables`) y scope `environment` con `stage` exacto para `environments[].variables` (una regla por stage; sin wildcards). Variable inexistente en el scope → warning y se omite (sin cambio, sin PUT). Cambios registrados como `variable_remove`. | `scm/templates/pipe_cd_remove_variable.yaml`, `scm/templates/README.md` |
 | 2026-11-27 | 1.9.92 | **Pipeline Updater (41): `replace_agent_pools` con filtro de stages** — `options.replace_agent_pools` acepta formato estructurado `mappings` + `stages` opcional (criterios `name` exacto/wildcards y `pattern` regex `re.match`, misma semántica que `search.stages`, lógica OR) para limitar el reemplazo de `queueId` a stages específicos; el formato plano `{old: new}` sigue aplicando a todos los stages (backward compatible). Regex inválido aborta el parseo (fail-fast). `ReplaceAgentPools.stage_filters`; `_replace_agent_pools` filtra environments antes de reemplazar. Templates nuevos `pipe_cd_replace_agent_pools_{all,stages}.yaml`. pipeline_updater v1.8.35. Tests: +15 | `scm/azdo/pipeline_updater/{models,template_parser,update_engine,__init__}.py`, `scm/azdo/pipeline_updater/test_replace_agent_pools.py`, `scm/templates/pipe_cd_replace_agent_pools_{all,stages}.yaml`, `scm/azdo/pipeline_updater/README.md`, `scm/templates/README.md`, `docs/features/feature_actualizacion_pipeline_cd_with_template/ESPECIFICACION.md` |
 | 2026-11-25 | 1.9.91 | **Opción 15: separación limpia 2-archivos** — el inventario principal deja de emitir `tasksContentPerStage_*` y `taskContent_<stage>_<N>` (el detalle por task duplicado inflaba el xlsx a ~6,100 columnas/51MB y era la raíz del OOM). El row conserva solo listas ligeras (`tasksPerStage_`, `taskNamesPerStage_`, `taskVersionsPerStage_`, `taskDetailPerStage_`, `agentPerStage_`); **todo el detalle por task (inputs/valores/atributos) vive exclusivamente en `cd_detailed_tasks_*`** (una fila por workflowTask). Eliminadas `_stage_task_columns`/`_stage_task_contents`. cd_detailed v1.0.16. Tests: 69 | `scm/azdo/cicd_inventory_cd_detailed.py` |

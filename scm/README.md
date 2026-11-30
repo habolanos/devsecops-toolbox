@@ -976,6 +976,8 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-11-30 | **1.9.95** | **Opción 51 (azdo): CD Variable Audit** — nueva tool `azdo_cd_variable_audit.py`: vars definidas (release/stage/variableGroups) vs usadas (`$(x)`, `#{x}#`, `variables['x']` en inputs/conditions) vs último release efectivo; detecta vars sin uso, refs sin definición, tokens `#{x}#`/`$(x)`/`{{x}}` sin renderizar y `variable not found` en logs de replacetokens. Flags `--stage-name`, `--all-stages`, `--no-logs`. azdo_cd_variable_audit v1.0.0. Tests: 50 |
+| 2026-11-30 | **1.9.94** | Tool 41: fix template `pipe_cd_remove_variable_tuSecret.yaml` — `scope: "*"` → `scope: "release"` (cualquier scope ≠ `environment` se trata como `release`); `search.variables` usa el nombre real `tuSecret`. Tests: 4 |
 | 2026-11-27 | **1.9.93** | Tool 41: nuevo template `pipe_cd_remove_variable.yaml` — elimina variables de pipelines CD via `action: "remove"` (scope `release` y `environment` con `stage` exacto) |
 | 2026-11-27 | **1.9.92** | Tool 41 (pipeline_updater): `replace_agent_pools` con filtro de stages — formato estructurado `mappings` + `stages` (name/wildcards/pattern regex, semántica de `search.stages`); el formato plano sigue aplicando a todos los stages. Templates `pipe_cd_replace_agent_pools_{all,stages}.yaml`. pipeline_updater v1.8.35 |
 | 2026-11-25 | **1.9.91** | Opción 15: separación 2-archivos — inventario principal sin `taskContent_*`/`tasksContentPerStage_*` (xlsx ~6k→~150 columnas); detalle por task solo en `cd_detailed_tasks_*` |

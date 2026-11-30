@@ -415,6 +415,17 @@ TOOLS: Dict = {
         "group":       "release",
         "status":      "ready",
     },
+    "51": {
+        "name":        "CD Variable Audit",
+        "description": "Auditoría de variables en pipelines CD: definidas (release/stage/variable-groups) vs usadas ($(x), #{x}#, variables['x'] en inputs/conditions) vs el último release efectivo — detecta vars sin uso, refs sin definición, tokens sin renderizar y 'variable not found' de replacetokens en los logs.",
+        "path":        "azdo_cd_variable_audit.py",
+        "args":        ["--pat", "--org", "--project", "--definition-ids",
+                        "--stage-name", "--all-stages", "--task-patterns",
+                        "--no-logs", "--threads", "--severity",
+                        "--show-skipped", "--debug"],
+        "group":       "validation",
+        "status":      "ready",
+    },
     "49": {
         "name":        "Permission & Access Auditor",
         "description": "Auditoría de solo lectura de permisos efectivos en org/proyecto/usuario sobre CD (ReleaseManagement), CI (Build), repos (Git) y nivel Proyecto. Vista por usuario + por recurso, --user deep dive, --compare A B, --expected-users. Explica de dónde viene cada permiso (grupo heredante o ACE directa).",
@@ -2470,10 +2481,24 @@ def run_tool(tool_key: str):
     if "--stage-name" in tool_args:
         if tool_key == "45":
             cfg_stage = config_get(cfg, "tools", "manifest_drift", "stage_name", default="production")
+        elif tool_key == "51":
+            cfg_stage = config_get(cfg, "tools", "variable_audit", "stage_name", default="production")
         else:
             cfg_stage = config_get(cfg, "tools", "pr_master_checker", "stage_name", default="validador")
         val = prompt("Nombre del stage a buscar en CD", default=cfg_stage)
         extra += ["--stage-name", val]
+
+    if "--all-stages" in tool_args:
+        print(f"{Colors.BOLD}¿Auditar logs de TODOS los stages del último release? (s/n) [n]:{Colors.ENDC} ", end="")
+        val = input().strip().lower()
+        if val == "s":
+            extra.append("--all-stages")
+
+    if "--no-logs" in tool_args:
+        print(f"{Colors.BOLD}¿Solo análisis estático (sin descargar logs del release)? (s/n) [n]:{Colors.ENDC} ", end="")
+        val = input().strip().lower()
+        if val == "s":
+            extra.append("--no-logs")
 
     if "--sort" in tool_args:
         if tool_key == "3":

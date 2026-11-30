@@ -58,5 +58,5 @@ update:
     #   stage: "Production"
 
 options:
-  dry_run: true
+  dry_run: false
   rollback_on_error: true
