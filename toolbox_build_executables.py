@@ -10,6 +10,11 @@ import subprocess
 import shutil
 from pathlib import Path
 
+# Consola cp1252 (Windows sin UTF-8) rompe los prints con box-drawing/emojis
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 def check_pyinstaller():
     """Verifica si PyInstaller está instalado."""
     try:
