@@ -70,7 +70,7 @@ jobs:
         run: pip install -e "."
 
       - name: Build executable
-        run: python build_executables.py
+        run: python toolbox_build_executables.py
 
       - name: Calculate SHA256
         shell: pwsh
