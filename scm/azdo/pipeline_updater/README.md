@@ -133,6 +133,41 @@ update:
           new_value: "refs/heads/main"
 ```
 
+#### Precondiciones: `old_value` (por campo) y `when` (por regla)
+
+`old_value` en un `field` actúa como **precondición**: el campo solo se
+actualiza si el valor actual coincide (admite wildcards `*`, misma
+semántica que `name`). Si no coincide, el campo se omite, se registra en
+`skipped` y no dispara PUT. Si no se declara, el campo siempre se
+actualiza. Aplica a `fields` de tasks, stages, artifacts y triggers.
+
+```yaml
+fields:
+  - path: "inputs.secretArguments"
+    old_value: "--from-literal=TU-SECRET=*"   # solo si el actual matchea
+    new_value: ""
+```
+
+`when` en `update.tasks[]` es la precondición **atómica a nivel regla**:
+todas las condiciones deben cumplirse o ningún campo de la regla se toca
+(registrado en `skipped`). `equals` admite wildcards `*`; un `path`
+inexistente evalúa como `""`.
+
+```yaml
+update:
+  tasks:
+    - name: "kubectl apply"
+      when:
+        - path: "inputs.secretArguments"
+          equals: "--from-literal=TU-SECRET=MuySecreto"
+      fields:
+        - path: "inputs.secretType"
+          new_value: ""
+```
+
+El `parallel_executor` imprime `⚠ omitido <field>: actual='<v>' ≠
+old_value='<e>'` por cada campo/regla omitido.
+
 #### Resolución dinámica de Artifact Name: `$auto`
 
 En lugar de hardcodear el alias del artifact (ej: `_myartifact`), se puede usar `$auto` para resolver dinámicamente el nombre del artifact del pipeline:
@@ -617,7 +652,7 @@ El cliente elimina automáticamente: `_links`, `url`, `projectReference`,
 
 ## Versión
 
-- **Versión**: 1.0.10
+- **Versión**: 1.0.11
 - **Autor**: Harold Adrian
 - **Fecha**: 2026-11-27
 
@@ -625,6 +660,7 @@ El cliente elimina automáticamente: `_links`, `url`, `projectReference`,
 
 | Versión | Fecha | Cambios |
 |---------|-------|---------|
+| 1.0.11 | 2026-11-30 | **`when` + `old_value` como precondiciones reales**: (1) **`when` en `update.tasks[]`**: lista `{path, equals}` — condición atómica a nivel regla; si alguna falla ningún campo se toca y se registra en `skipped`. (2) **`old_value` en `fields` ahora filtra**: era solo documental (la ESPECIFICACION lo describía como "valor actual a buscar" pero el engine lo ignoraba); ahora es precondición por campo en tasks/stages/artifacts/triggers — si el actual no coincide, el campo se omite sin disparar PUT. (3) **Wildcards `*`** en `equals`/`old_value` (semántica `_matches_name`); path inexistente evalúa como `""`. (4) **`UpdateEngine.skipped`**: lista de omitidos + `get_skipped()`/`get_skipped_count()`; `parallel_executor` imprime "⚠ omitido <field>: actual≠expected". (5) **Template** `pipe_cd_update_task_kubectl_remove_secret.yaml` usa `when` para vaciar el secreto solo donde existe. (6) **Hallazgo**: `search.stages` no limita el search de tasks — el filtro de stage va en el criterio de task (`stage:`). (7) **Pruebas**: 16 tests nuevos en `test_fields_old_value_gate.py`. |
 | 1.0.10 | 2026-11-27 | **`replace_agent_pools` con filtro de stages**: (1) **Formato estructurado**: `options.replace_agent_pools` ahora acepta `mappings` + `stages` opcional para limitar el reemplazo de `queueId` a uno o varios stages; el formato plano `{old_id: new_id}` sigue aplicando a todos los stages (backward compatible). (2) **`stages` con semantica de `search.stages`**: `name` (exacto/wildcards `*`) y `pattern` (regex con `re.match`); strings se normalizan a `name`; logica OR entre criterios. (3) **`ReplaceAgentPools.stage_filters`**: nuevo campo en el modelo. (4) **`_replace_agent_pools`** filtra environments por los criterios antes de reemplazar. (5) **Validacion fail-fast**: regex invalido en `stages` aborta el parseo con mensaje claro. (6) **Templates**: `pipe_cd_replace_agent_pools_all.yaml` y `pipe_cd_replace_agent_pools_stages.yaml`. (7) **Pruebas**: 15 tests nuevos en `test_replace_agent_pools.py` (parsing flat/estructurado, filtros name/pattern/wildcard, queue.id, noop). |
 | 1.0.9 | 2026-08-08 | **Acción de Pipeline: move**: Mover pipelines CD entre carpetas de Azure DevOps. (1) **`update.pipeline` con `action: "move"`**: cambia el campo `path` de la definición de release al valor especificado en `path`. (2) **Placeholder `{current}`**: se reemplaza por el path actual del pipeline, permitiendo mover sin conocer el path previo (ej: `path: '\Decomiso{current}'` → `\Decomiso\GCP\...`). (3) **Path absoluto**: también soporta paths fijos sin `{current}`. (4) **`TemplateParser.get_pipeline_path()`**: nuevo método para extraer el path destino. (5) **`ParallelExecutor`**: ramifica al flujo de move, resuelve `{current}`, setea `definition["path"]` y envía via PUT. (6) **Snapshot automático**: se crea antes de mover para rollback. (7) **Template**: `pipe_cd_move_to_folder.yaml` como ejemplo de uso. (8) **Pruebas**: 27 tests nuevos en `test_template_move_to_folder.py` (carga del template real desde disco, parser, validator, flujo move, {current} resolution, path absoluto, snapshot, error sin path, old_path vacío, diferentes paths actuales, envio de definicion modificada). Suite del módulo: 161 tests en verde (27 nuevos + 134 existentes). |
 | 1.0.8 | 2026-08-08 | **Tests de templates + fixes en engine**: (1) **27 tests nuevos** en 4 archivos separados (uno por template): `test_template_insert_stage_with_n_tasks.py` (8 tests), `test_template_rename_cedis_villa_hermosa.py` (7 tests), `test_template_rename_cedis_texcoco.py` (6 tests), `test_template_insert_task_before_show_manifest.py` (6 tests). (2) **Fix `_reorder_stages`**: ahora considera `definition.rank` para stages agregados via `action: add`. (3) **Fix `_update_stage`**: soporta formato `fields` además de `properties`. (4) **Fix `_set_nested_value`/`_get_nested_value`**: soportan notación de array index `key[0]` en paths (ej: `preDeployApprovals.approvals[0].approver.displayName`). Suite del módulo: 134 tests en verde (27 nuevos + 107 existentes). |

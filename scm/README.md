@@ -976,6 +976,7 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-11-30 | **1.9.96** | Tool 41: `when` (condición atómica por regla) y `old_value` (precondición por campo, antes solo documental) en `update.tasks`/`stages`/`artifacts`/`triggers` fields; omitidos en `skipped` sin PUT. Nuevo template `pipe_cd_update_task_kubectl_remove_secret.yaml`. pipeline_updater v1.8.36. Tests: +16 |
 | 2026-11-30 | **1.9.95** | **Opción 51 (azdo): CD Variable Audit** — nueva tool `azdo_cd_variable_audit.py`: vars definidas (release/stage/variableGroups) vs usadas (`$(x)`, `#{x}#`, `variables['x']` en inputs/conditions) vs último release efectivo; detecta vars sin uso, refs sin definición, tokens `#{x}#`/`$(x)`/`{{x}}` sin renderizar y `variable not found` en logs de replacetokens. Flags `--stage-name`, `--all-stages`, `--no-logs`. azdo_cd_variable_audit v1.0.0. Tests: 50 |
 | 2026-11-30 | **1.9.94** | Tool 41: fix template `pipe_cd_remove_variable_tuSecret.yaml` — `scope: "*"` → `scope: "release"` (cualquier scope ≠ `environment` se trata como `release`); `search.variables` usa el nombre real `tuSecret`. Tests: 4 |
 | 2026-11-27 | **1.9.93** | Tool 41: nuevo template `pipe_cd_remove_variable.yaml` — elimina variables de pipelines CD via `action: "remove"` (scope `release` y `environment` con `stage` exacto) |

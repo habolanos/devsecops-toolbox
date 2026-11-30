@@ -102,9 +102,12 @@ search:
 update:
   tasks:
     - name: "Deploy"
+      when:                        # opcional: precondición ATÓMICA de la regla
+        - path: "inputs.image"
+          equals: "myapp:v1.0"
       fields:
         - path: "inputs.image"
-          old_value: "myapp:v1.0"
+          old_value: "myapp:v1.0"  # opcional: precondición por campo
           new_value: "myapp:v2.0"
         - path: "inputs.namespace"
           old_value: "default"
@@ -113,8 +116,19 @@ update:
 
 **Estructura de field:**
 - `path`: Ruta a la propiedad (inputs.*, properties.*)
-- `old_value`: Valor actual a buscar
+- `old_value`: **Precondición por campo** — el campo solo se actualiza si el
+  valor actual coincide con `old_value` (admite wildcards `*`, misma
+  semántica que `name`). Si no coincide, el campo se omite y se registra en
+  `skipped` (no dispara PUT). Si se omite `old_value`, el campo siempre se
+  actualiza.
 - `new_value`: Valor nuevo a reemplazar
+
+**`when` (a nivel regla)**: lista de condiciones `{path, equals}` que deben
+cumplirse TODAS para que la regla aplique a la task. Si alguna falla,
+ningún campo se toca (atómico) y se registra en `skipped`. `equals` admite
+wildcards `*`; un `path` inexistente evalúa como `""`. Útil para
+condicionar una actualización al valor de otro campo, ej. vaciar inputs de
+secreto solo cuando `inputs.secretArguments` == valor esperado.
 
 ### Actualizar Variables
 

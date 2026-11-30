@@ -28,6 +28,9 @@ class UpdateEngine:
         self.update_rules = update_rules
         self.template_options = template_options or TemplateOptions()
         self.changes: List[Dict] = []
+        # Campos omitidos porque el 'old_value' declarado no coincide con el
+        # valor actual. No cuentan como cambio (no disparan PUT).
+        self.skipped: List[Dict] = []
     
     def apply_updates(self) -> bool:
         """
@@ -518,6 +521,19 @@ class UpdateEngine:
                         path = field_update.get('path')
                         new_value = field_update.get('new_value')
                         old_value = self._get_nested_value(trig_config, path)
+
+                        if not self._field_gate_allows(field_update, old_value):
+                            self.skipped.append({
+                                'type': 'trigger_update',
+                                'triggerType': trig_type,
+                                'artifactName': trig_artifact,
+                                'field': path,
+                                'expected': field_update.get('old_value'),
+                                'actual': old_value,
+                                'reason': 'old_value mismatch'
+                            })
+                            continue
+
                         self._set_nested_value(trig_config, path, new_value)
                         
                         self.changes.append({
@@ -1240,14 +1256,32 @@ class UpdateEngine:
         
         for rule in task_rules:
             if self._rule_matches_match(rule, match):
+                # 'when': precondicion a nivel regla — si alguna condicion no
+                # se cumple, NINGUN campo de la regla se toca (atomico).
+                if not self._when_matches(rule, task, 'task_rule',
+                                          {'stage': match.stage_name,
+                                           'task': match.name}):
+                    continue
                 # Actualizar campos
                 for field_update in rule.get('fields', []):
                     path = field_update.get('path')
                     new_value = field_update.get('new_value')
                     old_value = self._get_nested_value(task, path)
-                    
+
+                    if not self._field_gate_allows(field_update, old_value):
+                        self.skipped.append({
+                            'type': 'task_field',
+                            'stage': match.stage_name,
+                            'task': match.name,
+                            'field': path,
+                            'expected': field_update.get('old_value'),
+                            'actual': old_value,
+                            'reason': 'old_value mismatch'
+                        })
+                        continue
+
                     self._set_nested_value(task, path, new_value)
-                    
+
                     self.changes.append({
                         'type': 'task_field',
                         'stage': match.stage_name,
@@ -1319,7 +1353,18 @@ class UpdateEngine:
                     path = field_update.get('path')
                     new_value = field_update.get('new_value')
                     old_value = self._get_nested_value(stage, path)
-                    
+
+                    if not self._field_gate_allows(field_update, old_value):
+                        self.skipped.append({
+                            'type': 'stage_field',
+                            'stage': match.name,
+                            'field': path,
+                            'expected': field_update.get('old_value'),
+                            'actual': old_value,
+                            'reason': 'old_value mismatch'
+                        })
+                        continue
+
                     self._set_nested_value(stage, path, new_value)
                     
                     self.changes.append({
@@ -1371,7 +1416,18 @@ class UpdateEngine:
                     path = field_update.get('path')
                     new_value = field_update.get('new_value')
                     old_value = self._get_nested_value(artifact, path)
-                    
+
+                    if not self._field_gate_allows(field_update, old_value):
+                        self.skipped.append({
+                            'type': 'artifact_field',
+                            'artifact': match.name,
+                            'field': path,
+                            'expected': field_update.get('old_value'),
+                            'actual': old_value,
+                            'reason': 'old_value mismatch'
+                        })
+                        continue
+
                     self._set_nested_value(artifact, path, new_value)
                     
                     self.changes.append({
@@ -1382,6 +1438,78 @@ class UpdateEngine:
                         'new': new_value
                     })
     
+    def _when_matches(self, rule: Dict, obj: Dict, skip_type: str,
+                      ctx: Dict) -> bool:
+        """
+        Evaluar las condiciones 'when' de una regla de update.
+
+        Formato:
+          when:
+            - path: "inputs.secretArguments"
+              equals: "--from-literal=TU-SECRET=MuySecreto"
+
+        Todas las condiciones deben cumplirse (AND). 'equals' admite
+        wildcards '*' (misma semantica que _matches_name). Un path
+        inexistente se evalua como cadena vacia — por tanto
+        `equals: ""` solo coincide si el campo esta ausente o vacio.
+        Si la regla no declara 'when', siempre aplica.
+
+        Args:
+            rule: Regla de update.tasks
+            obj: Objeto a evaluar (la task)
+            skip_type: 'type' para el registro en self.skipped
+            ctx: Contexto extra para el registro (stage, task, ...)
+
+        Returns:
+            True si la regla aplica al objeto
+        """
+        whens = rule.get('when') or []
+        if isinstance(whens, dict):
+            whens = [whens]
+
+        for cond in whens:
+            path = cond.get('path')
+            if not path:
+                continue
+            expected = cond.get('equals', cond.get('old_value'))
+            actual = self._get_nested_value(obj, path)
+            actual_str = '' if actual is None else str(actual)
+            if expected is None or not self._matches_name(
+                    actual_str, str(expected)):
+                self.skipped.append({
+                    'type': skip_type,
+                    'field': path,
+                    'expected': expected,
+                    'actual': actual,
+                    'reason': 'when condition not met',
+                    **ctx
+                })
+                return False
+        return True
+
+    def _field_gate_allows(self, field_update: Dict, actual_value: Any) -> bool:
+        """
+        Verificar si un field update puede aplicarse segun su 'old_value'.
+
+        'old_value' declarado en el template actua como precondicion
+        (ESPECIFICACION: "valor actual a buscar"): el campo solo se
+        actualiza si el valor actual coincide. Soporta wildcards '*'
+        (misma semantica que _matches_name). Si no se declara 'old_value',
+        el campo siempre se actualiza (comportamiento previo).
+
+        Args:
+            field_update: Regla de field ({path, old_value?, new_value})
+            actual_value: Valor actual leido del objeto
+
+        Returns:
+            True si el campo debe actualizarse
+        """
+        expected = field_update.get('old_value')
+        if expected is None:
+            return True
+        actual = '' if actual_value is None else str(actual_value)
+        return self._matches_name(actual, str(expected))
+
     def _rule_matches_match(self, rule: Dict, match: Match) -> bool:
         """
         Verificar si una regla coincide con un match
@@ -1569,7 +1697,15 @@ class UpdateEngine:
     def get_changes(self) -> List[Dict]:
         """Obtener lista de cambios realizados"""
         return self.changes
-    
+
     def get_changes_count(self) -> int:
         """Obtener cantidad de cambios realizados"""
         return len(self.changes)
+
+    def get_skipped(self) -> List[Dict]:
+        """Obtener lista de campos omitidos por 'old_value' no coincidente"""
+        return self.skipped
+
+    def get_skipped_count(self) -> int:
+        """Obtener cantidad de campos omitidos"""
+        return len(self.skipped)

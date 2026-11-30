@@ -357,6 +357,25 @@ update:
 
 ---
 
+### **pipe_cd_update_task_kubectl_remove_secret.yaml** 🆕
+Quitar el secreto (`secretType`/`secretName`/`secretArguments`) de la task **kubectl apply**, solo donde el secreto sea exactamente `--from-literal=TU-SECRET=MuySecreto`.
+
+**Uso**:
+```bash
+python scm/main.py
+# Seleccionar: Azure DevOps → Tool 41
+# Ingresar: scm/templates/pipe_cd_update_task_kubectl_remove_secret.yaml
+```
+
+**Características**:
+- Usa `update.tasks[].when` → condición **atómica**: si `inputs.secretArguments` no coincide, la task no se toca (registrado en `skipped`, sin PUT para ese campo)
+- `fields` → `new_value: ""` (el engine asigna valores, no borra claves; vaciar los inputs equivale a desactivar el secreto)
+- `old_value` en `fields` también es precondición **por campo** (wildcards `*`); para "todo o nada" usar `when`
+- El filtro de stage va en el criterio de task (`stage:`) — `search.stages` solo selecciona stages, no limita el search de tasks; sin `stage:` aplica en todos
+- `name` soporta wildcards `"kubectl*"`; `stage` es match exacto
+
+---
+
 ## 🚀 Cómo Usar
 
 ### **Templates para Tool 41 (Pipeline Updater Template)**
@@ -579,6 +598,7 @@ Para más información sobre el formato de templates, consulta:
 
 | Versión | Fecha | Cambios |
 |---|---|---|
+| 1.2.15 | 2026-11-30 | Feature: Nuevo template `pipe_cd_update_task_kubectl_remove_secret.yaml` — vacía `inputs.secretType`/`secretName`/`secretArguments` de la task kubectl apply solo donde `secretArguments` == valor esperado (condición `when` atómica); filtro de stage via `stage:` en el criterio de task |
 | 1.2.14 | 2026-11-30 | Fix: Template `pipe_cd_remove_variable_tuSecret.yaml` — corregido `scope: "*"` a `scope: "release"` (el engine trata cualquier scope ≠ `environment` como `release`; no existe comodín), `search.variables` usa el nombre real `tuSecret`, y documentación ampliada en `metadata.comment`/`description`. Tests: 4 |
 | 1.2.13 | 2026-11-27 | Feature: Nuevo template `pipe_cd_remove_variable.yaml` — elimina variables de pipelines CD via `action: "remove"` en `update.variables` (scope `release` y scope `environment` con `stage`) |
 | 1.2.12 | 2026-11-27 | Feature: Nuevos templates `pipe_cd_replace_agent_pools_all.yaml` (reemplazo de queueId en todos los stages) y `pipe_cd_replace_agent_pools_stages.yaml` (filtro por stage con `name`/`pattern`, formato estructurado `stages` + `mappings`) |
@@ -595,6 +615,6 @@ Para más información sobre el formato de templates, consulta:
 | 1.2.1 | 2026-09-07 | Agregado template `pipe_cd_update_task_script_and_contents.yaml` |
 | 1.2 | 2026-08-09 | Templates iniciales listos para usar |
 
-**Versión**: 1.2.14  
+**Versión**: 1.2.15  
 **Última actualización**: 2026-11-30  
 **Estado**: ✅ Listos para usar

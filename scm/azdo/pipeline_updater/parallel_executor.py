@@ -406,8 +406,14 @@ class ParallelExecutor:
                     duration=duration
                 )
             changes_count = update_engine.get_changes_count()
+            skipped_count = update_engine.get_skipped_count()
             print(f"{Colors.GREEN}  [Pipeline {definition_id}]   ✓ Cambios aplicados: {changes_count}{Colors.ENDC}")
-            
+            if skipped_count:
+                for s in update_engine.get_skipped():
+                    print(f"{Colors.YELLOW}  [Pipeline {definition_id}]   ⚠ omitido {s.get('field')} "
+                          f"({s.get('type')}): actual='{s.get('actual')}' "
+                          f"≠ old_value='{s.get('expected')}'{Colors.ENDC}")
+
             # 5. Guardar cambios (skip si no hubo cambios o dry-run)
             if changes_count == 0:
                 print(f"{Colors.YELLOW}  [Pipeline {definition_id}] 5/5 Sin cambios - omitiendo PUT a Azure DevOps{Colors.ENDC}")
