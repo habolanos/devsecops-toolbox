@@ -1,4 +1,4 @@
-﻿name: CD - DevSecOps Toolbox Release
+name: CD - DevSecOps Toolbox Release
 
 on:
   push:
