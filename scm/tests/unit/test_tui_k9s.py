@@ -141,6 +141,10 @@ class TestRunFlag:
 
 textual = pytest.importorskip("textual")
 
+# Driver headless explícito: sin él App.__init__ resuelve LinuxDriver, que hace
+# `import tty` a nivel top y rompe en CI (y en cualquier host sin stdlib tty).
+from textual.drivers.headless_driver import HeadlessDriver  # noqa: E402
+
 
 class TestScreens:
     def test_arranque_en_plataformas(self):
@@ -149,7 +153,7 @@ class TestScreens:
     async def _t_arranque(self):
         from scm.tui.app import ToolboxApp
         from scm.tui.screens import PlatformsScreen
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             await pilot.pause()
             assert isinstance(app.screen, PlatformsScreen)
@@ -165,7 +169,7 @@ class TestScreens:
     async def _t_entrar(self):
         from scm.tui.app import ToolboxApp
         from scm.tui.screens import ToolsScreen
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             app.push_tools_screen("azdo")
             await self._wait_hydration(app, pilot)
@@ -178,7 +182,7 @@ class TestScreens:
 
     async def _t_filtro(self):
         from scm.tui.app import ToolboxApp
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             app.push_tools_screen("azdo")
             await self._wait_hydration(app, pilot)
@@ -192,7 +196,7 @@ class TestScreens:
 
     async def _t_enter(self):
         from scm.tui.app import ToolboxApp
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         launched = []
         app.launch_tool = lambda p, k: launched.append((p, k))
         async with app.run_test() as pilot:
@@ -211,7 +215,7 @@ class TestScreens:
     async def _t_esc(self):
         from scm.tui.app import ToolboxApp
         from scm.tui.screens import PlatformsScreen, ToolsScreen
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             app.push_tools_screen("azdo")
             await pilot.pause()
@@ -226,7 +230,7 @@ class TestScreens:
     async def _t_dispatch(self):
         from scm.tui.app import ToolboxApp
         from scm.tui.screens import ToolsScreen
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             app.dispatch_command(parse_command(":aws"))
             await pilot.pause()
@@ -241,7 +245,7 @@ class TestScreens:
     async def _t_esc_raiz(self):
         from scm.tui.app import ToolboxApp
         from scm.tui.screens import PlatformsScreen
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             await pilot.pause()
             await pilot.press("escape")
@@ -257,7 +261,7 @@ class TestScreens:
     async def _t_help_modal(self):
         from scm.tui.app import ToolboxApp
         from scm.tui.screens import HelpScreen, PlatformsScreen
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             app.push_screen(HelpScreen())
             await pilot.pause()
@@ -282,7 +286,7 @@ class TestScreens:
     async def _t_hydrate(self):
         from scm.tui.app import ToolboxApp
         from scm.tui.screens import PlatformsScreen
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             await pilot.pause()
             assert isinstance(app.screen, PlatformsScreen)
@@ -301,7 +305,7 @@ class TestScreens:
     async def _t_jump_back(self):
         from scm.tui.app import ToolboxApp
         from scm.tui.screens import PlatformsScreen, ToolsScreen
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             app.push_tools_screen("azdo")
             await pilot.pause()
@@ -381,7 +385,7 @@ class TestSkinK9s:
         from scm.tui.app import ToolboxApp
         from scm.tui.widgets import CommandBar, HintsBar, LogoHeader, \
             TableTitle
-        app = ToolboxApp()
+        app = ToolboxApp(driver_class=HeadlessDriver)
         async with app.run_test() as pilot:
             await pilot.pause()
             scr = app.screen

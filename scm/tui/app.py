@@ -34,8 +34,8 @@ class ToolboxApp(App):
         Binding("escape", "back", "atrás"),
     ]
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, driver_class=None) -> None:
+        super().__init__(driver_class=driver_class)
         self._last_run = None
 
     def on_mount(self) -> None:

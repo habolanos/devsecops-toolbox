@@ -332,8 +332,10 @@ def test_releases_table_inprogress_amarillo(monkeypatch):
     buf = io.StringIO()
     monkeypatch.setattr(rdc, "console",
                         Console(file=buf, force_terminal=True, width=120))
-    rels = [_release(rel_id=1, name="Release-1"),
-            dict(_release(rel_id=2, name="Release-2"),
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()  # evita dim por >30 días
+    rels = [dict(_release(rel_id=1, name="Release-1"), createdOn=now),
+            dict(_release(rel_id=2, name="Release-2"), createdOn=now,
                  status="inProgress")]
     rdc.print_releases_table(rels)
     out = buf.getvalue()
