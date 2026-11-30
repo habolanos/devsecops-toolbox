@@ -340,6 +340,8 @@ python scm/main.py
 - Si la variable no existe en el scope → warning, se omite (no falla, sin PUT)
 - Los cambios se registran con tipo `variable_remove`
 
+**Variante**: `pipe_cd_remove_variable_tuSecret.yaml` — copia lista para usar que elimina la variable `tuSecret` en scope `release`. No existe scope comodín: cualquier valor de `scope` distinto de `"environment"` se trata como `"release"`.
+
 **Ejemplo**:
 ```yaml
 update:
@@ -577,6 +579,7 @@ Para más información sobre el formato de templates, consulta:
 
 | Versión | Fecha | Cambios |
 |---|---|---|
+| 1.2.14 | 2026-11-30 | Fix: Template `pipe_cd_remove_variable_tuSecret.yaml` — corregido `scope: "*"` a `scope: "release"` (el engine trata cualquier scope ≠ `environment` como `release`; no existe comodín), `search.variables` usa el nombre real `tuSecret`, y documentación ampliada en `metadata.comment`/`description`. Tests: 4 |
 | 1.2.13 | 2026-11-27 | Feature: Nuevo template `pipe_cd_remove_variable.yaml` — elimina variables de pipelines CD via `action: "remove"` en `update.variables` (scope `release` y scope `environment` con `stage`) |
 | 1.2.12 | 2026-11-27 | Feature: Nuevos templates `pipe_cd_replace_agent_pools_all.yaml` (reemplazo de queueId en todos los stages) y `pipe_cd_replace_agent_pools_stages.yaml` (filtro por stage con `name`/`pattern`, formato estructurado `stages` + `mappings`) |
 | 1.2.11 | 2026-09-07 | Feature: Documentación completa de template `release_update_task_script_and_contents.yaml` (Tool 42) con ejemplos y resultados esperados |
@@ -592,6 +595,6 @@ Para más información sobre el formato de templates, consulta:
 | 1.2.1 | 2026-09-07 | Agregado template `pipe_cd_update_task_script_and_contents.yaml` |
 | 1.2 | 2026-08-09 | Templates iniciales listos para usar |
 
-**Versión**: 1.2.13  
-**Última actualización**: 2026-11-27  
+**Versión**: 1.2.14  
+**Última actualización**: 2026-11-30  
 **Estado**: ✅ Listos para usar

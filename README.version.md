@@ -7,7 +7,7 @@
 
 ## Versión Actual
 
-**`1.9.93`** — 2026-11-27
+**`1.9.94`** — 2026-11-30
 
 ---
 
@@ -15,6 +15,7 @@
 
 | Fecha | Versión | Descripción | Archivos / Scope |
 |-------|---------|-------------|----------------|
+| 2026-11-30 | **1.9.94** | **Fix template `pipe_cd_remove_variable_tuSecret.yaml`** (Tool 41) — corregido `scope: "*"` → `scope: "release"` (el engine trata cualquier scope ≠ `environment` como `release`; no existe comodín, por lo que era engañoso), `search.variables` ahora usa el nombre real `tuSecret` para un reporte de matches útil, y documentación ampliada en `metadata.description`/`comment`. Tests: 4 (`test_template_remove_variable_tusecret.py`) | `scm/templates/pipe_cd_remove_variable_tuSecret.yaml`, `scm/tests/unit/test_template_remove_variable_tusecret.py`, `scm/templates/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-11-27 | **1.9.93** | **Nuevo template `pipe_cd_remove_variable.yaml`** (Tool 41) — elimina variables de pipelines CD via `action: "remove"` en `update.variables`: scope `release` (default, `definition.variables`) y scope `environment` con `stage` exacto (`environments[].variables`, una regla por stage). Si la variable no existe en el scope → warning y se omite (sin PUT). Verificado end-to-end con UpdateEngine. | `scm/templates/pipe_cd_remove_variable.yaml`, `scm/templates/README.md`, `scm/README.md`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-11-27 | **1.9.92** | **Pipeline Updater: `replace_agent_pools` con filtro de stages** — `options.replace_agent_pools` acepta formato estructurado `mappings` + `stages` opcional (criterios `name` con wildcards y `pattern` regex `re.match`, misma semántica que `search.stages`, lógica OR) para limitar el reemplazo de `queueId` a stages específicos; el formato plano sigue aplicando a todos (backward compatible). Regex inválido en `stages` aborta el parseo (fail-fast). Modelo `ReplaceAgentPools.stage_filters`; engine filtra environments antes de reemplazar. Templates nuevos `pipe_cd_replace_agent_pools_{all,stages}.yaml`. pipeline_updater v1.8.35. Tests: 15 | `scm/azdo/pipeline_updater/{models,template_parser,update_engine,__init__}.py`, `scm/azdo/pipeline_updater/test_replace_agent_pools.py`, `scm/templates/pipe_cd_replace_agent_pools_{all,stages}.yaml`, `scm/azdo/pipeline_updater/README.md`, `scm/templates/README.md`, `README.version.md`, `VERSION` |
 | 2026-11-25 | **1.9.91** | **Opción 15: separación limpia en 2 archivos** — el inventario principal deja de emitir `tasksContentPerStage_*` y `taskContent_<stage>_<N>` (detalle por task duplicado que inflaba el xlsx a ~6,100 columnas/51MB, raíz del OOM y del proceso "colgado"). El row conserva solo listas ligeras por stage (`tasksPerStage_`, `taskNamesPerStage_`, `taskVersionsPerStage_`, `taskDetailPerStage_`, `agentPerStage_`); todo el detalle por task (inputs, `$(var)` resueltas, atributos) vive exclusivamente en `cd_detailed_tasks_*` (una fila por workflowTask). Eliminadas las funciones `_stage_task_columns`/`_stage_task_contents`. cd_detailed v1.0.16. Tests: 69 | `scm/azdo/cicd_inventory_cd_detailed.py`, `scm/tests/unit/test_azdo_projects_config.py`, `README.version.md`, `VERSION` |
