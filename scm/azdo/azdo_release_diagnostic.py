@@ -69,7 +69,7 @@ try:
 except ImportError:
     requests = None
 
-__version__ = "1.0.30"
+__version__ = "1.0.31"
 __author__ = "Harold Adrian"
 
 API_VERSION = "7.1"
@@ -1544,28 +1544,19 @@ def build_html_report(install: Dict[str, Any],
               "Comparativo Pull Request Install ↔ Rollback",
               "Folio (copiar a Service Desk)"]
     secs.append(f'<div class="folio">{esc(folio)}</div>')
-    # tabs: una sola tabla visible según la selección del usuario
-    nav = "".join(
-        f'<button class="tab{" active" if i == 0 else ""}" '
-        f'data-s="s{i}" onclick="sel(this)">{esc(t)}</button>'
-        for i, t in enumerate(titles))
-    body = (f'<div class="tabs">{nav}</div>' + "".join(
-        f'<div class="section" id="s{i}"'
-        f'{" style=display:none" if i else ""}>'
-        f"<h2>{esc(t)}</h2>{s}</div>"
-        for i, (t, s) in enumerate(zip(titles, secs))))
-    js = ("<script>function sel(b){"
-          "document.querySelectorAll('.section').forEach("
-          "e=>e.style.display='none');"
-          "document.querySelectorAll('.tab').forEach("
-          "e=>e.classList.remove('active'));"
-          "document.getElementById(b.dataset.s)"
-          ".style.display='block';"
-          "b.classList.add('active');}</script>")
+    # Data externa: el HTML es un shell ligero y las secciones (pesadas)
+    # viven en release_diagnostic_<id>_data.js — se cargan por
+    # <script src> (funciona en file://) y solo se renderiza la pestaña
+    # seleccionada.
+    data_js = ("const DATA="
+               + json.dumps({"titles": titles, "secs": secs},
+                            ensure_ascii=False) + ";\n")
     badge = ('<span class="badge ok">✅ TODO EN ORDEN</span>' if ok
              else f'<span class="badge bad">⚠ REVISAR '
                   f'{nfail} ítem(s)</span>')
-    return f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+    data_name = (f"release_diagnostic_{install['release_id']}"
+                 f"_data.js")
+    shell = f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <title>Release Diagnostic — {install['release_name']}</title><style>
 body{{font-family:Segoe UI,Arial,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:24px}}
 h1{{color:#38bdf8;margin:0}} h2{{color:#7dd3fc;border-bottom:1px solid #334155;padding-bottom:4px;margin-top:28px}}
@@ -1587,9 +1578,25 @@ a{{color:#38bdf8}} .folio{{background:#0f172a;border:1px solid #334155;border-ra
 </style></head><body>
 <h1>🚀 Release Diagnostic &amp; Folio</h1>
 <div class="sub">Org: {esc(org)} · Proyecto: {esc(project)} · {esc(install["component"])} · generado {datetime.now():%Y-%m-%d %H:%M} · v{__version__}</div>
-{badge}{body}
-{js}
+{badge}
+<div class="tabs" id="tabs"></div>
+<div id="sec"></div>
+<script src="{data_name}"></script>
+<script>
+function sel(i){{
+document.querySelectorAll('.tab').forEach((e,j)=>e.classList.toggle('active',i===j));
+document.getElementById('sec').innerHTML='<h2>'+DATA.titles[i]+'</h2>'+DATA.secs[i];
+}}
+DATA.titles.forEach((t,i)=>{{
+const b=document.createElement('button');
+b.className='tab'+(i===0?' active':'');
+b.textContent=t;b.onclick=()=>sel(i);
+document.getElementById('tabs').appendChild(b);
+}});
+sel(0);
+</script>
 </body></html>"""
+    return shell, data_js
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1692,10 +1699,13 @@ def main() -> int:
         folio_path = outdir / f"release_diagnostic_{args.release_id}.txt"
         folio_path.write_text(folio + "\n", encoding="utf-8")
         html_path = outdir / f"release_diagnostic_{args.release_id}.html"
-        html_path.write_text(
-            build_html_report(install, rollback, checks, folio,
-                              org, project, ok, nfail),
-            encoding="utf-8")
+        html_shell, data_js = build_html_report(
+            install, rollback, checks, folio,
+            org, project, ok, nfail)
+        html_path.write_text(html_shell, encoding="utf-8")
+        data_path = outdir / (
+            f"release_diagnostic_{args.release_id}_data.js")
+        data_path.write_text(data_js, encoding="utf-8")
         write_default_reports(
             "release_diagnostic", __version__, rows,
             metadata={"organization": org, "project": project,
