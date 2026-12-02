@@ -318,3 +318,103 @@ class TestGkeFailedPodsScaler:
         finally:
             if saved is not None:
                 os.environ["DEVSECOPS_OUTPUT_DIR"] = saved
+
+
+class TestGkeClusterLimitsOption:
+    """Opción 7: GKE Cluster Memory & CPU Limits Analyzer
+    (check_cluster_memory_cpu_limits/deployments_info.sh)."""
+
+    def _path(self):
+        return terminal_tools.BASE_DIR / terminal_tools.SCRIPTS["7"]["path"]
+
+    def _content(self):
+        return self._path().read_text(encoding="utf-8")
+
+    def test_opcion_7_registrada(self):
+        script = terminal_tools.SCRIPTS["7"]
+        assert script["path"] == "check_cluster_memory_cpu_limits/deployments_info.sh"
+        assert script["type"] == "shell"
+        assert script["status"] == "ready"
+
+    def test_script_existe_y_es_bash(self):
+        assert self._path().exists(), f"No existe: {self._path()}"
+        first = self._content().splitlines()[0]
+        assert first.startswith("#!") and "bash" in first
+
+    def test_sintaxis_bash(self):
+        import shutil
+        import subprocess
+        bash = shutil.which("bash")
+        if not bash:
+            pytest.skip("bash no disponible")
+        r = subprocess.run([bash, "-n", str(self._path())], capture_output=True)
+        assert r.returncode == 0, r.stderr.decode()
+
+    def test_resuelve_rutas_relativas_al_script_dir(self):
+        """El launcher invoca `bash <path>` con el CWD del launcher —
+        el script debe resolver config.env y history_limits_v3.py desde
+        su propio directorio (BASH_SOURCE)."""
+        content = self._content()
+        assert 'BASH_SOURCE' in content
+        assert 'SCRIPT_DIR' in content
+        assert '"$SCRIPT_DIR/config.env"' in content
+        assert 'source "config.env"' not in content
+        assert '"$SCRIPT_DIR/history_limits_v3.py"' in content
+
+    def test_salidas_a_outcome(self):
+        """log/xlsx/deployments_yaml deben caer bajo outcome/
+        (DEVSECOPS_OUTPUT_DIR tiene prioridad)."""
+        content = self._content()
+        assert 'DEVSECOPS_OUTPUT_DIR' in content
+        assert 'OUTCOME_DIR' in content
+        assert '/check_cluster_memory_cpu_limits' in content
+        # ya no se escribe limits_analysis.log ni deployments_yaml en el CWD
+        assert 'cd "$OUTCOME_DIR"' in content
+
+    def test_opcion_7_pide_proyectos(self):
+        """La opción 7 declara el token gcp_projects para que el launcher
+        pida proyecto(s) como la opción 1 de GCP."""
+        assert terminal_tools.SCRIPTS["7"]["args"] == ["gcp_projects"]
+
+    def test_prompt_gcp_projects_en_run_script(self):
+        """run_script debe resolver el prompt multi-proyecto con los helpers
+        de scm/gcp/tools.py (resolve_cloud_run_projects + equipos)."""
+        import inspect
+        src = inspect.getsource(terminal_tools.run_script)
+        assert '"gcp_projects" in args' in src
+        assert 'resolve_cloud_run_projects' in src
+        assert 'get_cloud_run_projects_by_team' in src
+        assert 'cmd.extend(project_list)' in src
+
+    def test_load_gcp_project_helpers(self):
+        """_load_gcp_project_helpers carga scm/gcp/tools.py por ruta
+        (sin colisión del nombre de módulo `tools`)."""
+        h = terminal_tools._load_gcp_project_helpers()
+        assert h is not None
+        for fn in ("load_projects_from_config", "resolve_cloud_run_projects",
+                   "get_cloud_run_projects_by_team", "team_key_for_project"):
+            assert callable(getattr(h, fn, None)), f"falta helper {fn}"
+
+    def test_script_acepta_proyectos_posicionales_y_env(self):
+        """El script toma los proyectos de los args posicionales y/o de
+        la variable de entorno GCP_PROJECTS."""
+        content = self._content()
+        assert 'GCP_PROJECTS' in content
+        assert 'PROJECTS_FILTER' in content
+
+    def test_script_filtra_clusters_por_proyecto(self):
+        """CLUSTERS se filtra por el project id (2º campo separado por _)
+        y proyectos sin entradas se descubren con gcloud."""
+        content = self._content()
+        assert 'SELECTED_CLUSTERS' in content
+        assert "cut -d'_' -f2" in content
+        assert 'gcloud container clusters list' in content
+        assert '--format="value(name,location)"' in content
+
+    def test_script_falla_si_no_hay_clusters(self):
+        """Sin clústeres seleccionados el script aborta con exit 1."""
+        content = self._content()
+        assert 'No hay clústeres para procesar' in content
+        assert 'exit 1' in content
+        # sin args → conserva el comportamiento anterior (todos los CLUSTERS)
+        assert 'SELECTED_CLUSTERS=("${CLUSTERS[@]}")' in content

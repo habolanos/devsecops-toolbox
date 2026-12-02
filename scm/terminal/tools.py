@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.36"
+__version__ = "1.8.37"
 __author__ = "Harold Adrian"
 __description__ = "Terminal Tools - Scripts Universales para Kubernetes"
 
@@ -84,6 +84,25 @@ BASE_DIR = Path(__file__).parent.absolute()
 SCM_ROOT = BASE_DIR.parent  # Raíz de scm/
 CONFIG_FILE = SCM_ROOT / "config.json"  # Ahora apunta a scm/config.json
 CONFIG_TEMPLATE = SCM_ROOT / "config.json.template"
+
+
+def _load_gcp_project_helpers():
+    """Carga los helpers de proyectos GCP desde scm/gcp/tools.py
+    (load/resolve_cloud_run_projects, get_cloud_run_projects_by_team).
+    Se importa por ruta con importlib para evitar colisión del nombre de
+    módulo `tools` con este launcher. Devuelve None si no se puede cargar."""
+    import importlib.util
+    gcp_tools_path = SCM_ROOT / "gcp" / "tools.py"
+    if not gcp_tools_path.exists():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "_gcp_project_helpers", str(gcp_tools_path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # GESTIÓN DE CONFIGURACIÓN
@@ -215,9 +234,9 @@ SCRIPTS = {
     },
     "7": {
         "name": "GKE Cluster Memory & CPU Limits Analyzer",
-        "description": "Analiza y recomienda límites de CPU y memoria en clústeres GKE basado en métricas de 90 días. Genera reporte Excel con recomendaciones. IMPORTANTE: Configurar clústeres en check_cluster_memory_cpu_limits/config.env antes de ejecutar.",
+        "description": "Analiza y recomienda límites de CPU y memoria en clústeres GKE basado en métricas de 90 días. Genera reporte Excel con recomendaciones. Pide proyecto(s) GCP (equipo, ambiente o ALL, como la opción 1 de GCP); clústeres filtrados desde config.env o descubiertos con gcloud.",
         "path": "check_cluster_memory_cpu_limits/deployments_info.sh",
-        "args": [],
+        "args": ["gcp_projects"],
         "status": "ready",
         "type": "shell"
     },
@@ -503,6 +522,46 @@ def run_script(script_key: str):
             keep = input(f"{Colors.BOLD}¿Guardar logs crudos del stage en outcome/? (s/n) [n]: {Colors.ENDC}").strip().lower()
             if keep == "s":
                 cmd.append("--keep-logs")
+
+    if "gcp_projects" in args:
+        # check_cluster_memory_cpu_limits/deployments_info.sh — mismo prompt
+        # multi-proyecto que la opción 1 de GCP (equipos de config.json,
+        # alias equipo/ambiente, ALL o IDs literales separados por coma).
+        helpers = _load_gcp_project_helpers()
+        teams = helpers.get_cloud_run_projects_by_team() if helpers else {}
+        print(f"\n{Colors.BOLD}Proyecto(s) GCP (separados por comas), un equipo, un ambiente o ALL:{Colors.ENDC}")
+        if teams:
+            print(f"{Colors.DIM}Equipos disponibles:{Colors.ENDC}")
+            for team, projs in teams.items():
+                print(f"{Colors.DIM}  {team.upper()}: {', '.join(projs)}{Colors.ENDC}")
+        print(f"{Colors.DIM}  También puede ingresar un equipo (ej. CSC, WMS), un ambiente (dev, qa, stag) o ALL (todos){Colors.ENDC}")
+        print(f"{Colors.DIM}  Vacío = todos los clústeres configurados en config.env (sin filtrar){Colors.ENDC}")
+        print(f"{Colors.BOLD}→ {Colors.ENDC}", end="")
+        projects_input = input().strip()
+        if not projects_input:
+            print(f"{Colors.GREEN}Usando todos los clústeres configurados en config.env{Colors.ENDC}")
+        else:
+            project_tokens = [p.strip() for p in projects_input.split(',') if p.strip()]
+            project_list = helpers.resolve_cloud_run_projects(projects_input) if helpers else project_tokens
+            if not project_list:
+                print(f"{Colors.FAIL}No se resolvió ningún proyecto.{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                return
+            if len(project_list) > 1 and len(project_tokens) == 1:
+                alias = project_tokens[0].upper()
+                env_norm = getattr(helpers, "_ENV_NORM", {}) if helpers else {}
+                if alias == "ALL":
+                    label = "todos los equipos"
+                elif project_tokens[0].lower() in env_norm:
+                    label = f"ambiente {env_norm[project_tokens[0].lower()]}"
+                else:
+                    label = f"equipo {alias}"
+                print(f"{Colors.GREEN}✅ Seleccionado {label}: {len(project_list)} proyecto(s){Colors.ENDC}")
+            if len(project_list) == 1:
+                print(f"{Colors.GREEN}Usando proyecto: {project_list[0]}{Colors.ENDC}")
+            else:
+                print(f"{Colors.GREEN}Usando {len(project_list)} proyectos: {', '.join(project_list)}{Colors.ENDC}")
+            cmd.extend(project_list)
 
     print(f"\n{Colors.CYAN}Ejecutando: {' '.join(cmd)}{Colors.ENDC}\n")
     

@@ -60,14 +60,35 @@ sudo ln -s /opt/kubectx/kubectx /usr/local/bin/kubectx
 
 ### Ejecución Completa
 ```bash
-cd ~/repos-publics/devsecops-toolbox/scm/terminal/limits
+# Desde el launcher: Terminal → opción 7 (no requiere cd).
+# El launcher pregunta proyecto(s) GCP — igual que la opción 1 de GCP:
+#   - IDs separados por comas: cpl-cs-wms-qa-30112023,cpl-oms-qa-08062023
+#   - Equipo: CSC, WMS, OMS, CMANAGER  ·  Ambiente: dev, qa, stg, prod
+#   - ALL: todos los proyectos de scm/config.json
+#   - Vacío: todos los clústeres configurados en config.env (sin filtrar)
+bash ~/repos-publics/devsecops-toolbox/scm/terminal/check_cluster_memory_cpu_limits/deployments_info.sh
+```
 
-bash deployments_info.sh
+### Selección de clústeres por proyecto
+El script recibe proyectos como args posicionales (o env `GCP_PROJECTS`,
+csv) y resuelve los clústeres así:
+
+1. **Proyecto con entradas en `config.env`** → usa esos clústeres
+   (permite acotar a clústeres específicos).
+2. **Proyecto sin entradas en `config.env`** → descubre todos sus
+   clústeres con `gcloud container clusters list --project <id>`.
+3. Sin filtro → procesa todo `config.env` (comportamiento original).
+4. Si ningún proyecto aporta clústeres → aborta con `exit 1`.
+
+```bash
+# Directo, equivalente al prompt del launcher:
+bash deployments_info.sh cpl-cs-wms-qa-30112023 cpl-oms-qa-08062023
+GCP_PROJECTS="cpl-cs-wms-qa-30112023" bash deployments_info.sh
 ```
 
 ### Ver Logs en Tiempo Real
 ```bash
-tail -f limits_analysis.log
+tail -f scm/outcome/check_cluster_memory_cpu_limits/limits_analysis.log
 ```
 
 ### Ejecución Manual por Clúster
@@ -94,9 +115,12 @@ python3 history_limits_v3.py cpl-cs-wms-qa-30112023 gke-cs-wms-qa-01 30
 
 ## 📊 Salida
 
+Todas las salidas caen en `<outcome>/check_cluster_memory_cpu_limits/`
+(`DEVSECOPS_OUTPUT_DIR` → `global.output_dir` → `scm/outcome` por defecto).
+
 ### Archivo Excel
 ```
-reporte_recursos_gke-cs-wms-qa-01.xlsx
+scm/outcome/check_cluster_memory_cpu_limits/reporte_recursos_gke-cs-wms-qa-01.xlsx
 ```
 
 ### Columnas Incluidas
@@ -230,7 +254,7 @@ kubectl get deployments --all-namespaces
 
 ### Archivo de Log
 ```
-limits_analysis.log
+scm/outcome/check_cluster_memory_cpu_limits/limits_analysis.log
 ```
 
 Contiene:
@@ -276,5 +300,13 @@ Contiene:
 
 ---
 
-**Versión:** 1.0  
-**Última actualización:** 22 de Julio de 2026
+**Versión:** 1.1  
+**Última actualización:** 1 de Diciembre de 2026
+
+## 📜 Historial
+
+| Fecha | Versión | Descripción |
+|-------|---------|-------------|
+| 2026-12-01 | 1.1 | Selección de proyecto(s) GCP: el launcher (opción 7) pide proyecto(s) como la opción 1 de GCP (equipo/ambiente/ALL desde `config.json`); el script filtra `CLUSTERS` por `PROJECT_ID` y descubre con `gcloud container clusters list` los proyectos sin entradas. Args posicionales o `GCP_PROJECTS`. |
+| 2026-12-01 | 1.0.1 | Fix rutas relativas: `config.env`/`history_limits_v3.py` se resuelven desde `SCRIPT_DIR` (`BASH_SOURCE`); salidas a `scm/outcome/check_cluster_memory_cpu_limits/`. |
+| 2026-07-22 | 1.0 | Versión inicial. |
