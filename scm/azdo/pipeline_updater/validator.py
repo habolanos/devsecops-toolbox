@@ -96,6 +96,7 @@ class TemplateValidator:
             update.get('stages'),
             update.get('tasks'),
             update.get('variables'),
+            update.get('variable_groups'),
             update.get('pipeline')
         ])
         

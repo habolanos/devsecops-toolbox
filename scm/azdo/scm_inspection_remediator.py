@@ -65,6 +65,9 @@ CONFIG_FILE = SCM_ROOT / "config.json"
 DEFAULT_STAGE = "SCM Inspection"
 DEFAULT_PENDING_VALUE = "TBD"
 
+__version__ = "1.0.1"
+__author__ = "Harold Adrian"
+
 console = Console()
 
 # Fallback ASCII en consolas legacy Windows (cp1252 no soporta emoji/≠/→)
@@ -1075,6 +1078,10 @@ def show_plan(discovery: dict, actionables: dict, definition_id: str):
                       v["rule"], v["environment"] or "pipeline",
                       (v.get("variable") or "")[:80])
     console.print(table)
+    console.print(
+        "[dim]Los hallazgos provienen de los logs del último run del "
+        "stage — si ya se aplicó la corrección al release, seguirán "
+        "apareciendo hasta que el stage vuelva a correr (redeploy).[/]")
 
     if actionables["rules"]:
         console.print("\n[bold]Ajustes candidatos[/] [dim](se escribirán en "

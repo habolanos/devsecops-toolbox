@@ -2,7 +2,7 @@
 Pipeline Updater - Herramienta de actualización masiva de pipelines CD
 """
 
-__version__ = "1.8.36"
+__version__ = "1.8.37"
 __author__ = "Harold Adrian"
 
 from .config import *

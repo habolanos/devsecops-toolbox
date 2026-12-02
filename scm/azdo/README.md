@@ -1606,6 +1606,77 @@ Tests: `scm/tests/unit/test_azdo_cd_variable_audit.py` (50).
 
 ---
 
+### 18 · SCM Validator Remediator — opción 52
+
+Descubre los **fallos del stage `Validador`** (alias `Validator`) de un pipeline
+CD leyendo los logs del último deploy del stage. Si el último attempt está limpio,
+**retrocede a intentos fallidos anteriores** del mismo release para capturar el
+error real. Reutiliza todo el andamiaje del SCM Inspection Remediator (opción 44):
+descubrimiento, captura de valores pendientes, edición de reglas, generación de
+templates y `--redeploy`.
+
+A diferencia de la opción 44, el stage Validador **no emite marcadores `[REGLA]`**:
+el parser reconoce tres fuentes de error — `##[error]`/`##[warning]` (agente),
+`##vso[task.logissue type=error;]` (emitido por `dist/main` del validador) y
+líneas planas `ERROR:`/`fatal:`/`Error from server` — y las clasifica por firma:
+
+| Firma | Regla | Remedio |
+|---|---|---|
+| `Input required: secureFile` | `VAL_SECUREFILE` | `update.tasks` → `inputs.secureFile` (def + release). El GUID se resuelve de: `--secure-file` (guid\|nombre), variable `SECURE_FILE_NAME`, el input ya configurado en la otra cara (definición↔release) o sugerencia por `artifact.nameSpace` |
+| `VALIDADOR_REPO_URL`/`PAT_REPO no configurado` | `VAL_REPO_URL`/`VAL_PAT_REPO` | `update.variable_groups` → vincula el VG que provee las vars (prefiere `credenciales_validador`, id 904) |
+| `Variable(s) requerida(s) vacía(s)/faltante(s): X` | `VAL_MISSING_VAR` | variable con valor capturado, o vincula el VG que la provee; si ya la provee un VG vinculado → manual (revisar el grupo) |
+| `fatal:` git / `Fallo al clonar` | `VAL_REPO_CLONE` | manual (PAT_REPO/URL del VG). `fatal: destination path ... already exists` es **benigno** y se ignora |
+| `deployments.apps "x" not found` | `VAL_DEPLOY` | manual (artifact.name/nameSpace o imagen no desplegada) |
+| `Imagen NO existe en Harbor/AR/GCR` | `VAL_IMAGE` | manual |
+| `No se encontró Release rollback` | `VAL_ROLLBACK` | manual |
+| `Credenciales GIT vencidas` | `VAL_GIT_CREDS` | manual (rotar VG `Git` o recrear release rollback) |
+| `Error from server`, `##[error]` genérico | `VAL_K8S`/`VAL_GENERIC` | manual |
+
+**Soporte nuevo de engines** (creado para este remediator): `update.variable_groups`
+con `action: add|remove` + `scope: release|environment` — **solo en opción 41**
+(edita `definition.variableGroups` / `environments[].variableGroups`). En la
+opción 42 **no aplica**: la API no permite agregar/quitar variable groups en un
+release ya creado (snapshot de grupos al crear la instancia; VS403015/16/23),
+por eso el template `release_validator_fix_*` no los emite — la remediación de
+VGs requiere aplicar la definición y **crear un release nuevo**. El engine 42
+reporta cualquier regla `variable_groups` recibida como error sin incluirla en
+el PUT (así no tira los demás cambios válidos del mismo template).
+
+**Templates generados** (en `outcome/`):
+
+- `pipe_cd_validator_fix_<defId>_<ts>.yaml` — `update.variables` + `update.tasks`
+  + `update.variable_groups` (opción 41).
+- `release_validator_fix_<relId>_<ts>.yaml` — `update.global_vars` / `env_vars`
+  (scoped por `search.stages`) + `update.tasks` (opción 42).
+
+#### Uso
+
+```bash
+python scm_validator_remediator.py --interactive
+python scm_validator_remediator.py --definition-id 3147 --dry-run
+python scm_validator_remediator.py --definition-id 3147 --apply --target both \
+    --release-id 64546 --redeploy
+python scm_validator_remediator.py --definition-id 3147 \
+    --secure-file "ar-sa-csc(CSC)-prod-001.json"   # nombre o GUID
+python scm_validator_remediator.py --definition-id 3147 --vg 904   # vincula VG
+python scm_validator_remediator.py --definition-id 3147 --set REGION=us-central1
+```
+
+Notas:
+
+- El release guarda las tasks del stage en `deployPhasesSnapshot[].workflowTasks`
+  (su `workflowTasks` propio suele venir vacío) — la inspección de tasks del
+  release lee ambas fuentes.
+- `--target release|both --apply` aplica el template sobre el snapshot del release
+  (opción 42) y con `--redeploy` dispara el deploy del stage en ese release.
+- Caso borde válido: si el error fue en un attempt viejo pero el snapshot actual
+  ya está corregido (p. ej. `secureFile` ya configurado en def y release), la
+  regla se omite y el hallazgo queda solo como línea informativa en "manuales".
+
+Tests: `scm/tests/unit/test_scm_validator_remediator.py` (32).
+
+---
+
 ## API REST de Azure DevOps
 
 | Recurso | Versión API |
@@ -1694,6 +1765,8 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-01 | 1.9.100 | **Fix "remediators no actualizan el release"** (verificado en vivo vs release 64546): el PUT `releases/{id}` sí persiste `variables` (release + stage), `environments[].variables` y `deployPhasesSnapshot` task fields — el fallo real era `update.variable_groups`: la API no permite add/remove de VGs en un release ya creado (VS403015 remove / VS403016 add release / VS403023 add env; con int id a nivel env responde 200 ignorando el cambio). Al ir todo en un solo PUT, una regla VG **tiraba todos los cambios válidos**. `build_patch_payload` ahora reporta `variable_groups` como error "no modificables en release existente" y las excluye del payload; opción 52 ya no las emite en `release_validator_fix_*` (definition-only → aplicar def + crear release nuevo) y advierte en consola. Extras: `load_template` `value: null` → `''` (antes escribía literal `"None"`); `show_changes` render de `key` int; ambos remediators aclaran que los hallazgos vienen de logs de intentos históricos (reaparecen hasta redeploy exitoso). update_release v1.8.35, validator v1.0.1, inspection v1.0.1. Tests: +3 | `scm/azdo/pipeline_cd_update_release/pipeline_cd_update_release.py`, `scm/azdo/scm_validator_remediator.py`, `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_validator_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
+| 2026-12-01 | 1.9.99 | **Opción 52: SCM Validator Remediator** — nueva tool `scm_validator_remediator.py`: descubre fallos del stage `Validador`/`Validator` del pipeline CD desde los task logs del último deploy (si el último attempt está limpio, retrocede a intentos fallidos del mismo release). Parser de 3 fuentes: `##[error]`/`##[warning]`, `##vso[task.logissue type=error]` y líneas planas `ERROR:`/`fatal:`/`Error from server`; `fatal: ... already exists` tratado como benigno. Firmas → acción: `VAL_SECUREFILE` → `update.tasks` (`inputs.secureFile`, GUID resuelto por `--secure-file`/SECURE_FILE_NAME/otra cara/namespace); `VAL_REPO_URL`/`VAL_PAT_REPO`/`VAL_MISSING_VAR` → vincula el VG que provee las vars o captura valor; resto → lista manual. Genera `pipe_cd_validator_fix_*` (def: `update.variables`/`tasks`/`variable_groups`, opción 41) y `release_validator_fix_*` (release: `global_vars`/`env_vars`/`tasks`/`variable_groups`, opción 42); `--target`, `--redeploy`, `--set/--remove/--tbd`. **Engines**: `update.variable_groups` con `add`/`remove` + `scope: release|environment` — opción 41 edita `definition.variableGroups`/`environments[].variableGroups` (antes solo removía vía `ignore_variable_groups`); opción 42 edita el snapshot del release (embebe objeto `group` completo en scope release) y fix de `payload['environments']` sobreescrito por el bloque de tasks. scm_validator_remediator v1.0.0, pipeline_updater v1.8.37, pipeline_cd_update_release v1.8.34, tools v1.8.53. Tests: 32 | `scm/azdo/scm_validator_remediator.py`, `scm/azdo/tools.py`, `scm/azdo/pipeline_updater/{update_engine,validator,__init__}.py`, `scm/azdo/pipeline_updater/README.md`, `scm/azdo/pipeline_cd_update_release/pipeline_cd_update_release.py`, `scm/tests/unit/test_scm_validator_remediator.py`, `scm/azdo/README.md`, `README.version.md`, `README.md`, `scm/README.md`, `VERSION` |
 | 2026-11-30 | 1.9.96 | **Pipeline Updater (41): `when` + `old_value` como precondiciones reales** — `update.tasks[].when: [{path, equals}]` es condición atómica a nivel regla (si falla, no toca ningún campo; registrado en `skipped`); `old_value` en `fields` ahora filtra por campo (la ESPECIFICACION siempre lo describió como "valor actual a buscar" pero el engine lo ignoraba). Ambos con wildcards `*`; el gate aplica a `fields` de tasks/stages/artifacts/triggers; `parallel_executor` reporta "⚠ omitido <field>: actual≠expected" y no dispara PUT. Template `pipe_cd_update_task_kubectl_remove_secret.yaml` usa `when` para vaciar el secreto solo donde existe el `--from-literal=TU-SECRET=MuySecreto`. Hallazgo: `search.stages` no limita el search de tasks (usar `stage:` en el criterio de task). pipeline_updater v1.8.36. Tests: +16 | `scm/azdo/pipeline_updater/{update_engine,parallel_executor,__init__}.py`, `scm/azdo/pipeline_updater/test_fields_old_value_gate.py`, `scm/templates/pipe_cd_update_task_kubectl_remove_secret.yaml`, `scm/templates/README.md`, `docs/features/feature_actualizacion_pipeline_cd_with_template/ESPECIFICACION.md` |
 | 2026-11-30 | 1.9.95 | **Opción 51: CD Variable Audit** — nueva tool `azdo_cd_variable_audit.py`: auditoría de variables en pipelines CD en 2 fases. Fase estática: vars definidas (release/stage/variableGroups via `/_apis/distributedtask/variablegroups`) vs usadas (`$(x)`, `#{x}#`, `variables['x']` en inputs/conditions de workflowTasks y deploymentInput.tasks, y refs anidadas en valores de variables) → clasificación `used`/`unused`/`group_unused`/`unresolved` (built-ins `Release.*`/`System.*` excluidos). Fase release: vars del último release efectivo del stage + logs de tasks de tokenización (`--task-patterns`) → tokens `#{x}#`/`$(x)`/`{{x}}` sin renderizar y `variable not found` de replacetokens. Flags `--stage-name`, `--all-stages`, `--no-logs`, `--threads`, `--severity`, `--show-skipped`. Reusa `AzdoClient` del remediator y helpers de `azdo_release_manifest_drift`. azdo_cd_variable_audit v1.0.0. Tests: 50 | `scm/azdo/azdo_cd_variable_audit.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_cd_variable_audit.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-11-27 | 1.9.93 | **Pipeline Updater (41): nuevo template `pipe_cd_remove_variable.yaml`** — elimina variables de pipelines CD via `action: "remove"` en `update.variables`: scope `release` (default, `definition.variables`) y scope `environment` con `stage` exacto para `environments[].variables` (una regla por stage; sin wildcards). Variable inexistente en el scope → warning y se omite (sin cambio, sin PUT). Cambios registrados como `variable_remove`. | `scm/templates/pipe_cd_remove_variable.yaml`, `scm/templates/README.md` |

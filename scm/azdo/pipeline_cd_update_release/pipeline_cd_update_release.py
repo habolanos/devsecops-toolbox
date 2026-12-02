@@ -45,7 +45,7 @@ except ImportError:
 
 console = Console()
 
-__version__ = "1.8.33"
+__version__ = "1.8.35"
 __author__ = "Harold Adrian"
 
 API_VERSION = "7.0"
@@ -186,7 +186,9 @@ def load_template(template_path: str) -> Dict:
     global_var_extras = []
     for var in global_var_list:
         name = var.get('name', '')
-        value = var.get('value', '')
+        value = var.get('value')
+        if value is None:
+            value = ''
         global_vars.append(f"{name}={value}")
         global_var_search_values.append(None)
         global_var_extras.append({'isSecret': var.get('isSecret'),
@@ -215,7 +217,9 @@ def load_template(template_path: str) -> Dict:
             search_scopes[v.get('name', '')] = v.get('scope', 'env')  # default: env
         for var in env_var_list:
             name = var.get('name', '')
-            value = var.get('value', '')
+            value = var.get('value')
+            if value is None:
+                value = ''
             sv = search_vars.get(name)
             scope = search_scopes.get(name, 'env')
             extra = {'isSecret': var.get('isSecret'),
@@ -244,7 +248,9 @@ def load_template(template_path: str) -> Dict:
         for var in env_var_list:
             stage = var.get('stage', '')
             name = var.get('name', '')
-            value = var.get('value', '')
+            value = var.get('value')
+            if value is None:
+                value = ''
             search_value = var.get('search_value', None)
             env_vars.append(f"{stage},{name}={value}")
             env_var_search_values.append(search_value)
@@ -253,6 +259,7 @@ def load_template(template_path: str) -> Dict:
                                    'allowOverride': var.get('allowOverride')})
 
     task_updates = update_section.get('tasks', [])
+    vg_updates = update_section.get('variable_groups', [])
 
     abandon = update_section.get('abandon', False)
     description = update_section.get('description', '')
@@ -268,6 +275,7 @@ def load_template(template_path: str) -> Dict:
     print(f"{Colors.CYAN}  Variables por env: {len(env_vars)}{Colors.ENDC}")
     print(f"{Colors.CYAN}  Search stages: {', '.join(search_stages)}{Colors.ENDC}")
     print(f"{Colors.CYAN}  Task updates: {len(task_updates)}{Colors.ENDC}")
+    print(f"{Colors.CYAN}  Variable groups: {len(vg_updates)}{Colors.ENDC}")
     print(f"{Colors.CYAN}  Abandonar: {abandon}{Colors.ENDC}")
     print(f"{Colors.CYAN}  Dry-run: {dry_run}{Colors.ENDC}")
     if comment:
@@ -282,6 +290,7 @@ def load_template(template_path: str) -> Dict:
         'env_var_extras': env_var_extras,
         'global_var_extras': global_var_extras,
         'task_updates': task_updates,
+        'variable_groups': vg_updates,
         'search_stages': search_stages,
         'search_stage_patterns': search_stage_patterns,
         'abandon': abandon,
@@ -525,6 +534,7 @@ def build_patch_payload(
     comment: str = '',
     env_var_extras: Optional[List[Dict]] = None,
     global_var_extras: Optional[List[Dict]] = None,
+    vg_updates: Optional[List[Dict]] = None,
 ) -> Tuple[Dict, List[Dict]]:
     payload: Dict = {}
     changes: List[Dict] = []
@@ -635,7 +645,10 @@ def build_patch_payload(
                                     "error": f"Stage '{stage_name}' no encontrado en el release"})
         payload['environments'] = environments
     if task_updates:
-        environments = copy.deepcopy(release.get('environments', []))
+        # Reusar el environments ya modificado por env_vars si existe en el
+        # payload (antes se re-descargaba del release y se perdian env_vars).
+        environments = copy.deepcopy(
+            payload.get('environments') or release.get('environments', []))
         stage_filter = search_stages if search_stages else ['*']
         is_wildcard = '*' in stage_filter
         stage_patterns = search_stage_patterns or []
@@ -708,6 +721,23 @@ def build_patch_payload(
                     "error": f"Task '{task_name}' no encontrada en ningun environment",
                 })
         payload['environments'] = environments
+    if vg_updates:
+        # Los variable groups NO son modificables sobre un release ya
+        # creado: la API los snapshottea al crear la instancia y rechaza
+        # cualquier alta/baja (VS403015/VS403016 release scope,
+        # VS403023 environment scope); con ids enteros a nivel env devuelve
+        # 200 pero ignora el cambio. Se reportan como error para que el
+        # usuario lo vea y se aplica el resto del PUT (las reglas VG no
+        # entran al payload, así no tiran los demás cambios).
+        for vg in vg_updates:
+            scope = vg.get('scope', 'release')
+            changes.append({
+                "type": "variable_group",
+                "key": str(vg.get('id')), "old": None, "new": None,
+                "stage": vg.get('stage') or scope,
+                "error": "variable groups no modificables en un release "
+                         "existente — aplicar en la definición y crear un "
+                         "release nuevo"})
     if abandon:
         changes.append({"type": "status", "key": "status", "old": release.get('status'), "new": "abandoned"})
         payload['status'] = 'abandoned'
@@ -876,6 +906,7 @@ def main():
         args.global_var_search_values = tpl.get('global_var_search_values', [])
         args.global_var_extras = tpl.get('global_var_extras', [])
         args.task_updates = tpl.get('task_updates', [])
+        args.vg_updates = tpl.get('variable_groups', [])
         args.search_stages = tpl.get('search_stages', ['*'])
         args.search_stage_patterns = tpl.get('search_stage_patterns', [])
         if not args.abandon and tpl['abandon']:
@@ -914,6 +945,7 @@ def main():
         args.env_var_search_values = []
         args.global_var_search_values = []
         args.task_updates = []
+        args.vg_updates = []
         args.search_stages = ['*']
         args.search_stage_patterns = []
         args.comment = ''
@@ -933,6 +965,7 @@ def main():
         args.env_var_search_values = []
         args.global_var_search_values = []
         args.task_updates = []
+        args.vg_updates = []
         args.search_stages = ['*']
         args.search_stage_patterns = []
         args.comment = ''
@@ -983,6 +1016,7 @@ def main():
                 getattr(args, 'comment', ''),
                 getattr(args, 'env_var_extras', []),
                 getattr(args, 'global_var_extras', []),
+                getattr(args, 'vg_updates', []),
             )
             show_changes(changes)
 

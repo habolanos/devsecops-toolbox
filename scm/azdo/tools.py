@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.52"
+__version__ = "1.8.53"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -520,6 +520,14 @@ TOOLS: Dict = {
                         "--output-dir", "--backup-dir", "--no-resolve-names",
                         "--dry-run", "--yes", "--pat", "--interactive",
                         "--debug"],
+        "group":       "updatepipe",
+        "status":      "ready",
+    },
+    "52": {
+        "name":        "SCM Validator Remediator",
+        "description": "Descubre fallos del stage 'Validador' del pipeline CD (logs del último deploy, retrocede a intentos fallidos) y genera templates pipe_cd_validator_fix_<id>.yaml / release_validator_fix_<relId>.yaml en outcome/: inputs.secureFile, variables requeridas y variable groups (VALIDADOR_REPO_URL/PAT_REPO/PATS). Aplica con opciones 41/42 y soporta --redeploy.",
+        "path":        "scm_validator_remediator.py",
+        "args":        ["--interactive"],
         "group":       "updatepipe",
         "status":      "ready",
     },

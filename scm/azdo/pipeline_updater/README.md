@@ -351,6 +351,29 @@ search:
 - Los cambios de triggers se registran en el reporte con tipos `trigger_add`, `trigger_update` y `trigger_remove`.
 - Los cambios de artifacts se registran con tipo `artifact_field`.
 
+**Vincular/desvincular Variable Groups**
+
+`update.variable_groups` agrega o remueve variable groups del pipeline. A diferencia de `options.ignore_variable_groups` (que solo remueve), soporta `action: add`:
+
+```yaml
+update:
+  variable_groups:
+    - id: 904                      # id numérico del grupo (obligatorio)
+      action: "add"                # add (default) | remove
+      scope: "release"             # release (default) → definition.variableGroups
+                                   # environment → environments[].variableGroups
+    - id: 806
+      action: "add"
+      scope: "environment"
+      stage: "Validador"           # obligatorio si scope=environment
+```
+
+**Notas**:
+- `scope: release` edita `definition.variableGroups` (lista de ids); `scope: environment` edita `environments[].variableGroups` del `stage` indicado.
+- Si el grupo ya está vinculado (`add`) o no vinculado (`remove`), la regla se omite con warning.
+- Cambios registrados como `variable_group_add` / `variable_group_remove`.
+- Es el mecanismo que usa `scm_validator_remediator` (opción 52) para vincular el grupo `credenciales_validador` cuando falta `VALIDADOR_REPO_URL`/`PAT_REPO`.
+
 ### Options (Opciones)
 
 ```yaml

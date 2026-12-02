@@ -72,6 +72,11 @@ class UpdateEngine:
             var_rules = self.update_rules.get('variables', [])
             if var_rules and any(rule.get('action') for rule in var_rules):
                 self._process_variable_actions(var_rules)
+
+            # Procesar acciones de variable groups (add/remove)
+            vg_rules = self.update_rules.get('variable_groups', [])
+            if vg_rules and any(rule.get('action') for rule in vg_rules):
+                self._process_variable_group_actions(vg_rules)
             
             # Luego aplicar otras actualizaciones
             for match in self.matches:
@@ -706,6 +711,84 @@ class UpdateEngine:
                 self._set_environment_variables(rule.get('stage', ''), variables)
             else:
                 self.definition['variables'] = variables
+
+    def _process_variable_group_actions(self, vg_rules: List[Dict]):
+        """
+        Procesar acciones de variable groups (add/remove) en la definicion.
+
+        Azure DevOps vincula variable groups en dos scopes:
+
+        1. Scope "release" (default): definition.variableGroups = [id, ...]
+        2. Scope "environment": environments[].variableGroups = [id, ...]
+           Requiere el campo 'stage' en la regla.
+
+        Campos de la regla:
+          - id: id numerico del variable group (obligatorio)
+          - action: "add" (default) | "remove"
+          - scope: "release" (default) | "environment"
+          - stage: nombre del stage (obligatorio si scope=environment)
+
+        Args:
+            vg_rules: Reglas de actualizacion de variable groups
+        """
+        for rule in vg_rules:
+            action = rule.get('action', 'add')
+            scope = rule.get('scope', 'release')
+            try:
+                vg_id = int(rule.get('id'))
+            except (TypeError, ValueError):
+                raise ValueError(
+                    "variable_groups requiere 'id' numerico")
+
+            if scope == 'environment':
+                stage_name = rule.get('stage', '')
+                if not stage_name:
+                    raise ValueError(
+                        "scope 'environment' en variable_groups requiere "
+                        "'stage'")
+                env = next(
+                    (e for e in self.definition.get('environments', [])
+                     if e.get('name', '') == stage_name), None)
+                if env is None:
+                    print(f"  ⚠ Stage '{stage_name}' no encontrado, se omite "
+                          f"variable group {vg_id}")
+                    continue
+                scope_label = f"environment:{stage_name}"
+                container = env
+            else:
+                scope_label = 'release'
+                container = self.definition
+
+            groups = container.setdefault('variableGroups', [])
+            # Los ids pueden venir como int o como dict {'id': ..., 'name': ...}
+            present = any(
+                (g.get('id') if isinstance(g, dict) else g) == vg_id
+                for g in groups)
+
+            if action == 'add':
+                if present:
+                    print(f"  ⚠ Variable group {vg_id} ya vinculado en "
+                          f"{scope_label}, se omite")
+                    continue
+                groups.append(vg_id)
+                self.changes.append({
+                    'type': 'variable_group_add',
+                    'id': vg_id,
+                    'scope': scope_label
+                })
+            elif action == 'remove':
+                if not present:
+                    print(f"  ⚠ Variable group {vg_id} no vinculado en "
+                          f"{scope_label}, se omite remove")
+                    continue
+                container['variableGroups'] = [
+                    g for g in groups
+                    if (g.get('id') if isinstance(g, dict) else g) != vg_id]
+                self.changes.append({
+                    'type': 'variable_group_remove',
+                    'id': vg_id,
+                    'scope': scope_label
+                })
 
     def _get_environment_variables(self, stage_name: str) -> Dict:
         """
