@@ -16,9 +16,11 @@ Por cada PR muestra:
 Flujo:
   1. Lista todos los repos del proyecto
   2. Obtiene PRs hacia la rama destino (por defecto: master)
-  3. Lista todas las Release Definitions (CD clásico) del proyecto
-  4. Cruza repo ↔ CD por similitud de nombre
-  5. Para cada CD encontrado, obtiene sus environments y verifica el stage buscado
+  3. Lista TODAS las Release Definitions con environments expandidos
+     (pocas llamadas paginadas — antes: ~5 llamadas searchText por repo)
+  4. Cruza repo ↔ CD por similitud de nombre (scoring local)
+  5. Detalle solo de los top-N candidatos por repo (verificación por
+     artifact source) — antes: detalle de TODOS los candidatos
   6. Muestra tabla Rich en consola + exporta (CSV / JSON / Excel)
 
 Autor: Harold Adrian
@@ -84,7 +86,7 @@ try:
 except ImportError:
     REQUESTS_AVAILABLE = False
 
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -99,6 +101,10 @@ DEFAULT_STAGE_NAME = "validador"
 DEFAULT_TOP = 500
 DEFAULT_THREADS = 20
 API_VERSION = "7.1"
+# Candidatos CD con detalle descargado por repo (verificación artifact source).
+# El scoring corre local sobre todas las defs; el detalle solo se pide para
+# el top-N — antes se pedía para TODOS los candidatos (cientos de llamadas).
+MAX_DETAIL_CANDIDATES = 5
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -187,9 +193,20 @@ def make_headers(pat: str) -> Dict:
     }
 
 
+_SESSION: Optional["requests.Session"] = None
+
+
+def _session() -> "requests.Session":
+    """Session compartida — keep-alive evita el handshake TCP+TLS por llamada."""
+    global _SESSION
+    if _SESSION is None:
+        _SESSION = requests.Session()
+    return _SESSION
+
+
 def api_get(url: str, headers: Dict, params: Dict = None, debug: bool = False) -> Optional[Any]:
     try:
-        resp = requests.get(url, headers=headers, params=params, timeout=30)
+        resp = _session().get(url, headers=headers, params=params, timeout=30)
         if resp.status_code >= 400:
             _api_label = url.split("/_apis")[0].split("/")[-1] if "/_apis" in url else url
             print(f"  ⚠  HTTP {resp.status_code} ({_api_label})")
@@ -396,6 +413,46 @@ def get_release_definition_detail(
     return api_get(url, headers, params, debug)
 
 
+def list_release_definitions(
+    org: str, project: str, headers: Dict, debug: bool = False
+) -> List[Dict]:
+    """Todas las release definitions del proyecto con environments expandidos.
+
+    Paginado por x-ms-continuationtoken (~500 defs/página). Los objetos
+    incluyen `environments` (nombres de stage) pero NO `artifacts` — los
+    artifacts solo se necesitan para verificar el match, y se piden por
+    detalle únicamente para los top-N candidatos.
+    """
+    base = vsrm_base(org)
+    url = f"{base}/{quote(project, safe='')}/_apis/release/definitions"
+    defs: List[Dict] = []
+    cont: Optional[str] = None
+    while True:
+        params: Dict[str, Any] = {
+            "api-version": "7.2-preview.4",
+            "$top": 500,
+            "$expand": "environments",
+        }
+        if cont:
+            params["continuationToken"] = cont
+        try:
+            resp = _session().get(url, headers=headers, params=params, timeout=60)
+            if resp.status_code >= 400:
+                if debug:
+                    print(f"[DEBUG] list defs HTTP {resp.status_code}: {resp.text[:200]}")
+                break
+            data = resp.json()
+        except Exception as e:
+            if debug:
+                print(f"[DEBUG] list defs: {e}")
+            break
+        defs.extend(data.get("value", []))
+        cont = resp.headers.get("x-ms-continuationtoken")
+        if not cont:
+            break
+    return defs
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # MATCHING LOGIC
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -501,10 +558,6 @@ def find_cd_for_repo_with_details(
     best_score = 0
 
     for rd in release_defs:
-        cd_id = rd.get("id")
-        if cd_id not in cd_details_map:
-            continue
-
         cd_name = rd.get("name", "").lower()
         cd_norm = normalize(cd_name)
         score = 0
@@ -840,42 +893,38 @@ def main():
             print(msg)
         return
 
-    # ── 3. Buscar CDs por repo (searchText API, paralelo) ──────────────────────
+    # ── 3. Todas las release definitions (paginado, environments incluidos) ────
     repos_with_prs_names = list({pr.get("repository", {}).get("name", "") for pr in prs_in_scope})
 
     if RICH_AVAILABLE and console:
         with Progress(SpinnerColumn(), TextColumn("{task.description}"), console=console) as p:
-            t = p.add_task(f"Buscando CDs para {len(repos_with_prs_names)} repos...", total=None)
-            repo_cds_map = search_cds_for_repos(
-                args.org, args.project, repos_with_prs_names, headers, args.threads, args.debug
-            )
-            total_cds = sum(len(v) for v in repo_cds_map.values())
-            p.update(t, description=f"✅ {total_cds} CDs candidatos encontrados para {len(repos_with_prs_names)} repos")
+            t = p.add_task("Listando todas las release definitions...", total=None)
+            release_defs = list_release_definitions(args.org, args.project, headers, args.debug)
+            p.update(t, description=f"✅ {len(release_defs)} release definitions en el proyecto")
     else:
-        print(f"  Buscando CDs para {len(repos_with_prs_names)} repos...", end="", flush=True)
-        repo_cds_map = search_cds_for_repos(
-            args.org, args.project, repos_with_prs_names, headers, args.threads, args.debug
-        )
-        total_cds = sum(len(v) for v in repo_cds_map.values())
-        print(f"\r  ✅ {total_cds} CDs candidatos encontrados para {len(repos_with_prs_names)} repos          ")
+        print("  Listando todas las release definitions...", end="", flush=True)
+        release_defs = list_release_definitions(args.org, args.project, headers, args.debug)
+        print(f"\r  ✅ {len(release_defs)} release definitions en el proyecto          ")
 
     console.print() if console else None
 
-    # ── 4. Scoring + descargar detalles de candidatos ───────────────────────────
-    # 4a. Scoring local sobre los resultados de searchText
+    # ── 4. Scoring local + detalles solo de top-N candidatos ───────────────────
+    # 4a. Scoring local sobre la lista completa (sin HTTP)
     candidate_ids_per_repo: Dict[str, List[Tuple[int, int]]] = {}
+    detail_ids_per_repo: Dict[str, set] = {}
     all_candidate_ids: set = set()
 
     for name in repos_with_prs_names:
-        candidates = find_cd_candidates_for_repo(name, repo_cds_map.get(name, []), args.debug)
+        candidates = find_cd_candidates_for_repo(name, release_defs, args.debug)
         candidate_ids_per_repo[name] = candidates
-        for cd_id, score in candidates:
-            all_candidate_ids.add(cd_id)
+        top_ids = {cd_id for cd_id, _ in candidates[:MAX_DETAIL_CANDIDATES]}
+        detail_ids_per_repo[name] = top_ids
+        all_candidate_ids.update(top_ids)
 
     if RICH_AVAILABLE and console:
-        console.print(f"[dim]🔍 CDs con score >= 30: {len(all_candidate_ids)} únicos[/]")
+        console.print(f"[dim]🔍 Detalles a descargar: {len(all_candidate_ids)} únicos (top-{MAX_DETAIL_CANDIDATES} por repo)[/]")
     else:
-        print(f"  CDs con score >= 30: {len(all_candidate_ids)} únicos")
+        print(f"  Detalles a descargar: {len(all_candidate_ids)} únicos (top-{MAX_DETAIL_CANDIDATES} por repo)")
 
     # 4b. Descargar detalles solo de los candidatos con score en paralelo
     cd_details: Dict[int, Optional[Dict]] = {}
@@ -926,8 +975,11 @@ def main():
     cd_for_repo: Dict[str, Optional[Dict]] = {}
     for name in repos_with_prs_names:
         repo_candidate_ids = {cd_id for cd_id, _ in candidate_ids_per_repo.get(name, [])}
-        repo_cd_details = {k: v for k, v in cd_details.items() if k in repo_candidate_ids}
-        repo_release_defs = [rd for rd in repo_cds_map.get(name, []) if rd["id"] in repo_candidate_ids]
+        repo_cd_details = {
+            k: v for k, v in cd_details.items()
+            if k in detail_ids_per_repo.get(name, set())
+        }
+        repo_release_defs = [rd for rd in release_defs if rd["id"] in repo_candidate_ids]
         cd_for_repo[name] = find_cd_for_repo_with_details(name, repo_release_defs, repo_cd_details, args.debug)
 
     console.print() if console else None

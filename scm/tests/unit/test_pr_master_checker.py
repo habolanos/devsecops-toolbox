@@ -462,3 +462,133 @@ class TestHasStage:
     def test_missing_environments_key(self):
         detail = {}
         assert has_stage(detail, "validador") is False
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# list_release_definitions (paginado x-ms-continuationtoken)
+# ═══════════════════════════════════════════════════════════════════════════════
+from scm.azdo.azdo_pr_master_checker import list_release_definitions, MAX_DETAIL_CANDIDATES
+
+
+class _FakeResp:
+    def __init__(self, payload, cont=None):
+        self._payload = payload
+        self.status_code = 200
+        self.headers = {}
+        if cont:
+            self.headers["x-ms-continuationtoken"] = cont
+
+    def json(self):
+        return self._payload
+
+    def raise_for_status(self):
+        pass
+
+
+class TestListReleaseDefinitions:
+
+    @pytest.mark.unit
+    def test_single_page_no_continuation(self):
+        pages = [_FakeResp({"value": [{"id": 1, "name": "cd-a"}]})]
+        calls = {"n": 0}
+
+        class FakeSession:
+            def get(self, url, headers=None, params=None, timeout=None):
+                calls["n"] += 1
+                return pages.pop(0)
+
+        with patch("scm.azdo.azdo_pr_master_checker._session", return_value=FakeSession()):
+            result = list_release_definitions("org", "proj", {})
+        assert len(result) == 1
+        assert calls["n"] == 1
+
+    @pytest.mark.unit
+    def test_pagination_follows_continuation_token(self):
+        pages = [
+            _FakeResp({"value": [{"id": 1}]}, cont="tok-2"),
+            _FakeResp({"value": [{"id": 2}]}, cont="tok-3"),
+            _FakeResp({"value": [{"id": 3}]}),
+        ]
+        tokens = []
+
+        class FakeSession:
+            def get(self, url, headers=None, params=None, timeout=None):
+                tokens.append(params.get("continuationToken"))
+                return pages.pop(0)
+
+        with patch("scm.azdo.azdo_pr_master_checker._session", return_value=FakeSession()):
+            result = list_release_definitions("org", "proj", {})
+        assert [d["id"] for d in result] == [1, 2, 3]
+        assert tokens == [None, "tok-2", "tok-3"]
+
+    @pytest.mark.unit
+    def test_http_error_breaks_loop(self):
+        class FakeSession:
+            def get(self, url, headers=None, params=None, timeout=None):
+                r = _FakeResp({})
+                r.status_code = 403
+                return r
+
+        with patch("scm.azdo.azdo_pr_master_checker._session", return_value=FakeSession()):
+            result = list_release_definitions("org", "proj", {})
+        assert result == []
+
+    @pytest.mark.unit
+    def test_expand_environments_param(self):
+        seen_params = []
+
+        class FakeSession:
+            def get(self, url, headers=None, params=None, timeout=None):
+                seen_params.append(dict(params))
+                return _FakeResp({"value": []})
+
+        with patch("scm.azdo.azdo_pr_master_checker._session", return_value=FakeSession()):
+            list_release_definitions("org", "proj", {})
+        assert seen_params[0]["$expand"] == "environments"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Optimización: scoring sobre lista completa + detalles acotados (top-N)
+# ═══════════════════════════════════════════════════════════════════════════════
+class TestBoundedDetailFetch:
+
+    @pytest.mark.unit
+    def test_name_fallback_no_longer_requires_detail(self):
+        """El fallback por nombre ahora aplica a candidatos sin detalle
+        descargado (los summaries traen environments via $expand)."""
+        release_defs = [{"id": 7, "name": "my-repo-cd",
+                         "environments": [{"name": "validador"}]}]
+        cd_details = {}  # sin detalle — antes el candidato quedaba excluido
+        result = find_cd_for_repo_with_details("my-repo", release_defs, cd_details)
+        assert result is not None
+        assert result["id"] == 7
+        assert has_stage(result, "validador") is True
+
+    @pytest.mark.unit
+    def test_artifact_match_still_beats_name(self):
+        """Dentro del top-N detallado, el match por artifact sigue ganando
+        al match por nombre."""
+        release_defs = [
+            {"id": 1, "name": "unrelated-name-cd"},
+            {"id": 2, "name": "my-repo-zzz"},  # nombre más débil
+        ]
+        cd_details = {
+            1: {"name": "unrelated-name-cd", "artifacts": [
+                {"type": "Git",
+                 "definitionReference": {"definition": {"name": "my-repo"}}}]},
+        }
+        result = find_cd_for_repo_with_details("my-repo", release_defs, cd_details)
+        assert result is not None
+        assert result["name"] == "unrelated-name-cd"
+
+    @pytest.mark.unit
+    def test_candidates_capped(self):
+        """El cap MAX_DETAIL_CANDIDATES limita los detalles por repo
+        sin afectar el scoring completo."""
+        release_defs = [{"id": i, "name": f"my-repo-{i}"} for i in range(20)]
+        candidates = find_cd_candidates_for_repo("my-repo", release_defs)
+        assert len(candidates) == 20  # scoring completo
+        detail_ids = {cid for cid, _ in candidates[:MAX_DETAIL_CANDIDATES]}
+        assert len(detail_ids) == MAX_DETAIL_CANDIDATES
+        # los top-N deben ser los de mayor score
+        assert detail_ids == {candidates[i][0] for i in range(MAX_DETAIL_CANDIDATES)}
