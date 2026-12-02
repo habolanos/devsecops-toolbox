@@ -1,6 +1,6 @@
 # Azure DevOps Tools — SCM Toolbox
 
-**21 herramientas Python** para auditoría, análisis y gestión de pipelines, políticas de ramas y pull requests en **Azure DevOps**. Incluye **Pipeline Updater Template (Tool 41)** y **Pipeline Rollback** con 3 métodos de restauración. Todas las herramientas usan la API REST de AzDO v7.2 con autenticación por PAT y ofrecen salida enriquecida en consola (Rich). **Todas generan siempre JSON + HTML en `outcome/`** (ver [Salida por defecto](#salida-por-defecto-json--html)); formatos extra vía `--output` en CLI directa.
+**22 herramientas Python** para auditoría, análisis y gestión de pipelines, políticas de ramas y pull requests en **Azure DevOps**. Incluye **Pipeline Updater Template (Tool 41)** y **Pipeline Rollback** con 3 métodos de restauración. Todas las herramientas usan la API REST de AzDO v7.2 con autenticación por PAT y ofrecen salida enriquecida en consola (Rich). **Todas generan siempre JSON + HTML en `outcome/`** (ver [Salida por defecto](#salida-por-defecto-json--html)); formatos extra vía `--output` en CLI directa.
 
 ---
 
@@ -8,9 +8,10 @@
 
 ```
 devsecops-toolbox/scm/azdo/
-├── tools.py                       # Launcher interactivo unificado v1.3.4 (21 herramientas)
+├── tools.py                       # Launcher interactivo unificado (22 herramientas)
 ├── azdo_pr_master_checker.py      # Herramienta 1 — PRs hacia master + validación CD
 ├── azdo_pr_pipeline_analyzer.py   # Herramienta 1b — Análisis PRs multi-rama + CD + releases
+├── azdo_pr_abandoner.py           # Opción 53 — Abandonar PRs por IDs (csv)
 ├── azdo_branch_policy_checker.py  # Herramienta 2 — Auditoría de políticas de ramas
 ├── azdo_release_cd_health.py      # Herramienta 3 — Score de salud de Release Pipelines
 ├── azdo_pipeline_drift.py         # Herramienta 4 — Detección de drift en pipelines CD
@@ -242,7 +243,7 @@ python azdo_pr_master_checker.py --pat <PAT> --stage-name qa-gate
 
 ### 1b · PR Pipeline Analyzer — `azdo_pr_pipeline_analyzer.py`
 
-Analiza Pull Requests de múltiples ramas destino (`dev`, `QA`, `master`, `release*`), los organiza por fecha descendente y cruza la información con pipelines CD y últimos releases. Incluye reporte de tiempos de ejecución.
+Analiza Pull Requests de múltiples ramas destino (`dev`, `QA`, `master`, `release*`), los organiza por **días de antigüedad descendente** (más viejo primero — columna **Días**) y cruza la información con pipelines CD y últimos releases. Incluye reporte de tiempos de ejecución.
 
 #### Flujo de trabajo
 
@@ -260,7 +261,7 @@ Analiza Pull Requests de múltiples ramas destino (`dev`, `QA`, `master`, `relea
 | `--pat` | — | ✅ | — | Personal Access Token |
 | `--org` | `-g` | — | `https://dev.azure.com/Coppel-Retail` | URL de la organización |
 | `--project` | `-p` | — | `Cadena_de_Suministros` | Nombre del proyecto |
-| `--branches` | `-b` | — | `master` | Ramas a analizar: `dev`, `QA`, `master`, `release`, o `all` |
+| `--branches` | `-b` | — | `all` | Ramas a analizar: `dev`, `QA`, `master`, `release`, o `all` |
 | `--status` | `-s` | — | `active` | Estado de PRs: `active` / `completed` / `abandoned` / `all` |
 | `--output` | `-o` | — | — | Exportar: `json` / `csv` / `excel` |
 | `--timezone` | `-tz` | — | `America/Mazatlan` | Zona horaria para fechas |
@@ -272,11 +273,11 @@ Analiza Pull Requests de múltiples ramas destino (`dev`, `QA`, `master`, `relea
 #### Ejemplos
 
 ```bash
-# Analizar PRs activos hacia master (default)
+# Analizar PRs activos de todas las ramas (default: --branches all)
 python azdo_pr_pipeline_analyzer.py --pat <PAT>
 
-# Todas las ramas
-python azdo_pr_pipeline_analyzer.py --pat <PAT> --branches all
+# Solo master
+python azdo_pr_pipeline_analyzer.py --pat <PAT> --branches master
 
 # Solo ramas QA y master
 python azdo_pr_pipeline_analyzer.py --pat <PAT> --branches QA master
@@ -1677,6 +1678,47 @@ Tests: `scm/tests/unit/test_scm_validator_remediator.py` (32).
 
 ---
 
+### 19 · PR Abandoner — opción 53
+
+`azdo_pr_abandoner.py` abandona Pull Requests masivamente por IDs separados por coma.
+
+> **Nota**: Azure DevOps no permite *eliminar* Pull Requests — la operación
+> disponible es **abandonar** (`status=abandoned`). Un PR abandonado puede
+> reactivarse después (PATCH `status=active`); los completados no.
+
+#### Flujo
+
+1. Parsea `--pr-ids` (csv, deduplica, valida enteros).
+2. Resuelve cada PR con `GET {project}/_apis/git/pullrequests/{id}` (endpoint
+   cross-repo — devuelve el `repository.id` dueño).
+3. PRs `active` → `PATCH …/repositories/{repoId}/pullrequests/{id}` con
+   `{"status": "abandoned"}`. `completed`/`abandoned` → skipped. IDs
+   inexistentes → not-found.
+4. Tabla Rich por PR + resumen (abandonados / dry-run / skipped / errores /
+   no existen) + export JSON/HTML a `outcome/`.
+
+#### Argumentos
+
+| Argumento | Requerido | Default | Descripción |
+|---|---|---|---|
+| `--pat` | ✅ | — | Personal Access Token |
+| `--org` | — | `https://dev.azure.com/Coppel-Retail` | URL de la organización |
+| `--project` | — | `Cadena_de_Suministros` | Nombre del proyecto |
+| `--pr-ids` | ✅ | — | IDs separados por coma (ej: `543879,529371`) |
+| `--dry-run` | — | `false` | Solo muestra qué se abandonaría |
+| `--yes` | — | `false` | No pedir confirmación antes de abandonar |
+
+#### Uso
+
+```bash
+python azdo_pr_abandoner.py --pat <PAT> --pr-ids 543879,529371
+python azdo_pr_abandoner.py --pat <PAT> --pr-ids 543879 --dry-run
+```
+
+Permisos PAT: `Code (Read & Write)`. Tests: `scm/tests/unit/test_pr_abandoner.py` (11).
+
+---
+
 ## API REST de Azure DevOps
 
 | Recurso | Versión API |
@@ -1765,6 +1807,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-02 | 1.9.104 | **Opción 53: PR Abandoner + mejoras opción 1b** — nueva tool `azdo_pr_abandoner.py`: abandona Pull Requests por IDs csv (`--pr-ids`) con `PATCH status=abandoned` por repo resuelto vía GET cross-repo `pullrequests/{id}` (AzDO no permite eliminar PRs; un abandonado puede reactivarse). Skipea `completed`/`abandoned`, reporta IDs inexistentes; `--dry-run`, `--yes`, export JSON/HTML. Verificado en vivo (abandon→reactivate sobre PR real). **Opción 1b (PR Pipeline Analyzer)**: `--branches` default `all`, nueva columna **Días** (antigüedad desde `creationDate`, tablas Rich y plano) y orden descendente por días. **Fix crítico**: `_get_release_definitions_paginated` usaba `$top`/`$skip` pero el endpoint VSRM ignora `$skip` → bucle infinito re-descargando la página 1; reescrito con `x-ms-continuationtoken` + `$expand=environments` (patrón del PR Master Checker) → escaneo full-project (101 PRs, 2776 repos) en **19.1s** vs >300s. Launcher: prompts del abandoner anidados bajo `--pr-ids` para no duplicar prompts en otras tools con `--dry-run`/`--yes`. azdo_pr_pipeline_analyzer v1.8.34, azdo_pr_abandoner v1.0.0, tools v1.8.55. Tests: +11 | `scm/azdo/azdo_pr_abandoner.py`, `scm/azdo/azdo_pr_pipeline_analyzer.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_pr_abandoner.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-01 | 1.9.103 | **Perf opción 1 (PR Master Checker): escaneo full-project >300s → ~25s** — antes: ~5 llamadas `searchText` por repo + detalle de TODOS los candidatos CD (~650 GETs para ~50 repos con PRs) y `requests.get` por llamada. Ahora: 1 listado paginado `GET /release/definitions?$expand=environments` (~3 llamadas por `x-ms-continuationtoken`, ~1900 defs), scoring local sobre la lista completa (superset del searchText — mejor cobertura), detalle solo del top-5 candidatos por repo deduplicado (verificación artifact source preservada dentro del top-N) y `requests.Session` compartida (keep-alive). El fallback por nombre ahora aplica a candidatos sin detalle (los summaries traen `environments` para `has_stage`). Validado en vivo en Cadena_de_Suministros (2776 repos, 69 PRs activos): 24.9s vs timeout >300s. pr_master_checker v1.8.33. Tests: +7 | `scm/azdo/azdo_pr_master_checker.py`, `scm/tests/unit/test_pr_master_checker.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-01 | 1.9.100 | **Fix "remediators no actualizan el release"** (verificado en vivo vs release 64546): el PUT `releases/{id}` sí persiste `variables` (release + stage), `environments[].variables` y `deployPhasesSnapshot` task fields — el fallo real era `update.variable_groups`: la API no permite add/remove de VGs en un release ya creado (VS403015 remove / VS403016 add release / VS403023 add env; con int id a nivel env responde 200 ignorando el cambio). Al ir todo en un solo PUT, una regla VG **tiraba todos los cambios válidos**. `build_patch_payload` ahora reporta `variable_groups` como error "no modificables en release existente" y las excluye del payload; opción 52 ya no las emite en `release_validator_fix_*` (definition-only → aplicar def + crear release nuevo) y advierte en consola. Extras: `load_template` `value: null` → `''` (antes escribía literal `"None"`); `show_changes` render de `key` int; ambos remediators aclaran que los hallazgos vienen de logs de intentos históricos (reaparecen hasta redeploy exitoso). update_release v1.8.35, validator v1.0.1, inspection v1.0.1. Tests: +3 | `scm/azdo/pipeline_cd_update_release/pipeline_cd_update_release.py`, `scm/azdo/scm_validator_remediator.py`, `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_validator_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-01 | 1.9.99 | **Opción 52: SCM Validator Remediator** — nueva tool `scm_validator_remediator.py`: descubre fallos del stage `Validador`/`Validator` del pipeline CD desde los task logs del último deploy (si el último attempt está limpio, retrocede a intentos fallidos del mismo release). Parser de 3 fuentes: `##[error]`/`##[warning]`, `##vso[task.logissue type=error]` y líneas planas `ERROR:`/`fatal:`/`Error from server`; `fatal: ... already exists` tratado como benigno. Firmas → acción: `VAL_SECUREFILE` → `update.tasks` (`inputs.secureFile`, GUID resuelto por `--secure-file`/SECURE_FILE_NAME/otra cara/namespace); `VAL_REPO_URL`/`VAL_PAT_REPO`/`VAL_MISSING_VAR` → vincula el VG que provee las vars o captura valor; resto → lista manual. Genera `pipe_cd_validator_fix_*` (def: `update.variables`/`tasks`/`variable_groups`, opción 41) y `release_validator_fix_*` (release: `global_vars`/`env_vars`/`tasks`/`variable_groups`, opción 42); `--target`, `--redeploy`, `--set/--remove/--tbd`. **Engines**: `update.variable_groups` con `add`/`remove` + `scope: release|environment` — opción 41 edita `definition.variableGroups`/`environments[].variableGroups` (antes solo removía vía `ignore_variable_groups`); opción 42 edita el snapshot del release (embebe objeto `group` completo en scope release) y fix de `payload['environments']` sobreescrito por el bloque de tasks. scm_validator_remediator v1.0.0, pipeline_updater v1.8.37, pipeline_cd_update_release v1.8.34, tools v1.8.53. Tests: 32 | `scm/azdo/scm_validator_remediator.py`, `scm/azdo/tools.py`, `scm/azdo/pipeline_updater/{update_engine,validator,__init__}.py`, `scm/azdo/pipeline_updater/README.md`, `scm/azdo/pipeline_cd_update_release/pipeline_cd_update_release.py`, `scm/tests/unit/test_scm_validator_remediator.py`, `scm/azdo/README.md`, `README.version.md`, `README.md`, `scm/README.md`, `VERSION` |

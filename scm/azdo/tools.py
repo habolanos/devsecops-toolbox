@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.53"
+__version__ = "1.8.55"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -529,6 +529,14 @@ TOOLS: Dict = {
         "path":        "scm_validator_remediator.py",
         "args":        ["--interactive"],
         "group":       "updatepipe",
+        "status":      "ready",
+    },
+    "53": {
+        "name":        "PR Abandoner",
+        "description": "Abandona (cancela) Pull Requests por ID separados por coma — PATCH status=abandoned por repo (AzDO no permite eliminar PRs; un abandonado puede reactivarse). Skipea los ya abandoned/completed; soporta --dry-run y --yes.",
+        "path":        "azdo_pr_abandoner.py",
+        "args":        ["--pat", "--org", "--project", "--pr-ids", "--dry-run", "--yes"],
+        "group":       "pr",
         "status":      "ready",
     },
     "_system_options": {
@@ -2440,7 +2448,7 @@ def run_tool(tool_key: str):
         extra += ["--branch", val]
 
     if "--branches" in tool_args:
-        cfg_branches = config_get(cfg, "tools", "pr_pipeline_analyzer", "branches", default="master")
+        cfg_branches = config_get(cfg, "tools", "pr_pipeline_analyzer", "branches", default="all")
         print(f"{Colors.BOLD}Ramas destino (dev/QA/master/release/all, separadas por espacio) [{Colors.CYAN}{cfg_branches}{Colors.ENDC}{Colors.BOLD}]:{Colors.ENDC} ", end="")
         val = input().strip() or cfg_branches
         extra += ["--branches"] + val.split()
@@ -2462,6 +2470,22 @@ def run_tool(tool_key: str):
         val = input().strip().lower()
         if val == "s":
             extra.append("--list-cds")
+
+    if "--pr-ids" in tool_args:
+        val = prompt("IDs de Pull Requests a abandonar, separados por coma (ej: 543879,529371)", default="")
+        if not val:
+            print(f"{Colors.FAIL}Se requiere al menos un ID de PR.{Colors.ENDC}")
+            input("\nPresione Enter para continuar...")
+            return
+        extra += ["--pr-ids", val]
+
+        print(f"{Colors.BOLD}¿Modo dry-run (solo mostrar, sin abandonar)? (s/n) [n]:{Colors.ENDC} ", end="")
+        if input().strip().lower() == "s":
+            extra.append("--dry-run")
+
+        print(f"{Colors.BOLD}¿Confirmar abandono sin preguntar de nuevo? (s/n) [n]:{Colors.ENDC} ", end="")
+        if input().strip().lower() == "s":
+            extra.append("--yes")
 
     if "--debug" in tool_args:
         print(f"{Colors.BOLD}¿Modo debug? (s/n) [n]:{Colors.ENDC} ", end="")
