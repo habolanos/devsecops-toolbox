@@ -1,0 +1,141 @@
+# -*- coding: utf-8 -*-
+"""Tests unitarios — azdo_secret_yaml_manager (opción 52)."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve()
+                       .parents[2] / "azdo"))
+
+import azdo_secret_yaml_manager as m  # noqa: E402
+
+
+# ── parse_ids ──────────────────────────────────────────────────────────
+def test_parse_ids_single():
+    assert m.parse_ids("1234") == [1234]
+
+
+def test_parse_ids_commas():
+    assert m.parse_ids("1234, 5678 ,90") == [1234, 5678, 90]
+
+
+def test_parse_ids_empty():
+    assert m.parse_ids("") == []
+
+
+# ── stringdata_keys ────────────────────────────────────────────────────
+SAMPLE = """apiVersion: v1
+kind: Secret
+metadata:
+  name: comp
+type: Opaque
+stringData:
+  EXISTING_KEY: "valor-secreto"
+  OTHER: "x"
+"""
+
+
+def test_stringdata_keys_parses():
+    assert set(m.stringdata_keys(SAMPLE)) == {"EXISTING_KEY", "OTHER"}
+
+
+def test_stringdata_keys_empty():
+    assert m.stringdata_keys("") == []
+    assert m.stringdata_keys("no yaml: [") == []
+
+
+# ── merge_secret_yaml ─────────────────────────────────────────────────
+def test_merge_new_file():
+    text, newk, keep = m.merge_secret_yaml(
+        None, "comp", ["B_KEY", "A_KEY"])
+    assert newk == ["A_KEY", "B_KEY"] and keep == []
+    assert "stringData:" in text
+    import re as _re
+    assert _re.search(r"A_KEY:\s*(''|\"\")", text)
+    assert "kind: Secret" in text and 'name: comp' in text
+
+
+def test_merge_no_overwrite_existing():
+    text, newk, keep = m.merge_secret_yaml(
+        SAMPLE, "comp", ["EXISTING_KEY", "NEW_KEY"])
+    assert newk == ["NEW_KEY"]
+    assert keep == ["EXISTING_KEY"]
+    # valor existente preservado, nueva llave agregada
+    assert "valor-secreto" in text
+    import re as _re
+    assert _re.search(r"NEW_KEY:\s*(''|\"\")", text)
+
+
+def test_merge_all_existing():
+    text, newk, keep = m.merge_secret_yaml(
+        SAMPLE, "comp", ["EXISTING_KEY", "OTHER"])
+    assert newk == [] and set(keep) == {"EXISTING_KEY", "OTHER"}
+
+
+def test_merge_doc_without_stringdata():
+    doc = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"
+    text, newk, keep = m.merge_secret_yaml(doc, "comp", ["K1"])
+    assert newk == ["K1"]
+    assert "stringData" in text
+
+
+# ── secret_variables ──────────────────────────────────────────────────
+DEF = {
+    "name": "my-comp-CD",
+    "variables": {"PLAIN": {"value": "v"},
+                  "DB_PASS": {"isSecret": True}},
+    "environments": [
+        {"name": "Production",
+         "variables": {"API_KEY": {"isSecret": True},
+                       "NORMAL": {"value": "1"}},
+         "deployPhases": [{"workflowTasks": [
+             {"name": "apply secrets",
+              "enabled": True,
+              "inputs": {"script": "kubectl apply -f secret.yaml"}},
+             {"name": "otro", "inputs": {"script": "echo hi"}}]}]},
+    ],
+    "artifacts": [{"type": "Git",
+                   "definitionReference":
+                       {"repository": {"name": "my-comp"}}},
+                  {"type": "Git",
+                   "definitionReference":
+                       {"repository": {"name": "properties"}}}],
+}
+
+
+def test_secret_variables_scopes():
+    sv = m.secret_variables(DEF)
+    assert set(sv.keys()) == {"DB_PASS", "API_KEY"}
+    assert sv["DB_PASS"] == "release"
+    assert sv["API_KEY"] == "stage:Production"
+
+
+def test_component_repo_name_skips_properties():
+    repo = {"name": "properties"}
+    assert m.component_repo_name(DEF, repo) == "my-comp"
+
+
+def test_component_repo_name_fallback_def_name():
+    d = {"name": "fallback-comp-CD", "artifacts": []}
+    assert m.component_repo_name(d, None) == "fallback-comp"
+
+
+# ── tasks_read_secret_yaml ────────────────────────────────────────────
+def test_tasks_read_secret_yaml_hit():
+    hits = m.tasks_read_secret_yaml(DEF)
+    assert len(hits) == 1
+    assert hits[0]["stage"] == "Production"
+    assert hits[0]["task"] == "apply secrets"
+
+
+def test_tasks_read_secret_yaml_none():
+    d = {"environments": [{"name": "QA", "deployPhases":
+         [{"workflowTasks": [{"name": "t",
+                              "inputs": {"script": "ls"}}]}]}]}
+    assert m.tasks_read_secret_yaml(d) == []
+
+
+def test_tasks_read_secret_yml_variant():
+    d = {"environments": [{"name": "QA", "deployPhases":
+         [{"workflowTasks": [{"name": "t",
+                              "inputs": {"file": "secret.yml"}}]}]}]}
+    assert len(m.tasks_read_secret_yaml(d)) == 1

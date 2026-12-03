@@ -1,0 +1,689 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+azdo_secret_yaml_manager.py — Secret.yaml Manager (opción 52)
+
+Menú interactivo sobre los pipelines CD (release definitions) de AzDO:
+
+  1. Crear/actualizar ``secret.yaml`` (Kubernetes ``stringData``) en las
+     ramas develop/qa/master (selección opcional) dentro del folder
+     ``/<componente>/`` del repo de *properties*, usando las variables
+     marcadas como secretas del pipeline CD (--definition-id, uno o
+     separados por comas). Muestra reporte previo y solo aplica al
+     confirmar con ``s``. No sobreescribe llaves ya presentes; crea el
+     archivo si no existe. Backup del archivo previo en outcome/.
+  2. Validador: verifica que todas las variables secretas del CD existan
+     como llaves en ``/<componente>/secret.yaml`` por rama.
+  3. Validador: verifica si alguna task del pipeline CD ya lee
+     ``secret.yaml`` (inputs con 'secret.yaml'/'secret.yml').
+
+IMPORTANTE: AzDO enmascara el VALOR de las variables secretas (la API
+devuelve null) — el yaml genera las KEYS con valor vacío "" para que el
+equipo las diligencie (o el pipeline las reemplace).
+
+Autor: Harold Adrian
+"""
+
+import argparse
+import base64
+import json
+import re
+import sys
+from datetime import datetime
+from urllib.parse import quote
+from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    from utils import get_output_dir
+except ImportError:
+    import os as _os
+    from pathlib import Path as _Path
+
+    def get_output_dir(default="."):
+        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
+        if env:
+            p = _Path(env)
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+        p = _Path(default)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+try:
+    import requests
+except ImportError:
+    requests = None
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+try:
+    from rich.console import Console
+    from rich.table import Table
+    from rich import box
+    console = Console()
+    RICH = True
+except ImportError:
+    console = None
+    RICH = False
+
+
+__version__ = "1.0.0"
+API_VERSION = "7.1"
+DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
+DEFAULT_PROJECT = "Cadena_de_Suministros"
+PROPERTIES_REPO_HINT = "properties"
+SECRET_FILE = "secret.yaml"
+DEFAULT_BRANCHES = ["develop", "qa", "master"]
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# HTTP HELPERS
+# ═══════════════════════════════════════════════════════════════════════════════
+def make_headers(pat: str) -> Dict[str, str]:
+    tok = base64.b64encode(f":{pat}".encode()).decode()
+    return {"Authorization": f"Basic {tok}",
+            "Content-Type": "application/json"}
+
+
+def vsrm(org_url: str) -> str:
+    if "vsrm.dev.azure.com" in org_url:
+        return org_url
+    return org_url.replace("dev.azure.com", "vsrm.dev.azure.com")
+
+
+def api_get(url: str, headers: Dict, params: Dict = None,
+            debug: bool = False) -> Optional[Any]:
+    try:
+        r = requests.get(url, headers=headers, params=params, timeout=30)
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        return r.json()
+    except Exception as e:
+        if debug:
+            print(f"[DEBUG] GET {url}: {e}")
+        return None
+
+
+def api_post(url: str, headers: Dict, body: Dict,
+             debug: bool = False) -> Optional[Any]:
+    try:
+        r = requests.post(url, headers=headers, json=body,
+                          params={"api-version": API_VERSION},
+                          timeout=30)
+        if r.status_code >= 400 and debug:
+            print(f"[DEBUG] POST {url}: {r.status_code} "
+                  f"{r.text[:300]}")
+        r.raise_for_status()
+        return r.json()
+    except Exception as e:
+        if debug:
+            print(f"[DEBUG] POST {url}: {e}")
+        return None
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# AZDO — release definition, repos, items, pushes
+# ═══════════════════════════════════════════════════════════════════════════════
+def get_release_definition(org: str, project: str, def_id: int,
+                           headers: Dict, debug: bool = False
+                           ) -> Optional[Dict]:
+    url = (f"{vsrm(org)}/{quote(project, safe='')}"
+           f"/_apis/release/definitions/{def_id}")
+    return api_get(url, headers,
+                   {"api-version": API_VERSION,
+                    "$expand": "environments"}, debug)
+
+
+def get_repositories(org: str, project: str, headers: Dict,
+                     debug: bool = False) -> List[Dict]:
+    url = (f"{org}/{quote(project, safe='')}"
+           f"/_apis/git/repositories")
+    data = api_get(url, headers, {"api-version": API_VERSION}, debug)
+    return (data or {}).get("value", []) if isinstance(data, dict) \
+        else (data or [])
+
+
+def find_properties_repo(repos: List[Dict],
+                         hint: str = PROPERTIES_REPO_HINT
+                         ) -> Optional[Dict]:
+    for r in repos:
+        if hint.lower() in (r.get("name") or "").lower():
+            return r
+    return repos[0] if repos else None
+
+
+def component_repo_name(definition: Dict,
+                        props_repo: Optional[Dict]) -> str:
+    """Nombre del repo Git del componente = folder dentro de properties.
+
+    Busca el artifact de tipo Git que NO sea el repo de properties;
+    fallback al nombre de la definición."""
+    pname = ((props_repo or {}).get("name") or "").lower()
+    for art in definition.get("artifacts", []) or []:
+        ref = art.get("definitionReference") or {}
+        repo = ref.get("repository") or {}
+        rname = (repo.get("name") or "").strip()
+        atype = (art.get("type") or "").lower()
+        if rname and "git" in atype and rname.lower() != pname \
+                and "properties" not in rname.lower():
+            return rname
+    # fallback: el nombre de la def suele terminar en -CD
+    name = (definition.get("name") or "").strip()
+    return re.sub(r"[-_\s]+CD$", "", name, flags=re.I) or name
+
+
+def secret_variables(definition: Dict) -> Dict[str, str]:
+    """{var_name: origen} para variables con isSecret — release-level +
+    scope de cada stage (environments[].variables)."""
+    out: Dict[str, str] = {}
+
+    def _scan(vars_map: Dict, origin: str) -> None:
+        for vn, vinfo in (vars_map or {}).items():
+            if (vinfo or {}).get("isSecret"):
+                out.setdefault(vn, origin)
+
+    _scan(definition.get("variables"), "release")
+    for env in definition.get("environments", []) or []:
+        _scan(env.get("variables"),
+              f"stage:{env.get('name', '?')}")
+    return out
+
+
+def get_file_content(org: str, project: str, repo_id: str, path: str,
+                     branch: str, headers: Dict,
+                     debug: bool = False) -> Optional[str]:
+    url = (f"{org}/{quote(project, safe='')}"
+           f"/_apis/git/repositories/{repo_id}/items")
+    data = api_get(url, headers,
+                   {"api-version": API_VERSION,
+                    "path": path,
+                    "versionDescriptor.version": branch,
+                    "versionDescriptor.versionType": "branch",
+                    "includeContent": "true"}, debug)
+    if not data:
+        return None
+    return data.get("content")
+
+
+def get_branch_head(org: str, project: str, repo_id: str, branch: str,
+                    headers: Dict, debug: bool = False
+                    ) -> Optional[str]:
+    url = (f"{org}/{quote(project, safe='')}"
+           f"/_apis/git/repositories/{repo_id}/refs")
+    data = api_get(url, headers,
+                   {"api-version": API_VERSION,
+                    "filter": f"heads/{branch}"}, debug)
+    for ref in (data or {}).get("value", []):
+        if ref.get("name", "").endswith(f"heads/{branch}"):
+            return ref.get("objectId")
+    return None
+
+
+def push_file(org: str, project: str, repo_id: str, branch: str,
+              old_sha: str, path: str, content: str, comment: str,
+              headers: Dict, exists: bool,
+              debug: bool = False) -> Optional[Dict]:
+    url = (f"{org}/{quote(project, safe='')}"
+           f"/_apis/git/repositories/{repo_id}/pushes")
+    body = {
+        "refUpdates": [{"name": f"refs/heads/{branch}",
+                        "oldObjectId": old_sha}],
+        "commits": [{"comment": comment,
+                     "changes": [{
+                         "changeType": "edit" if exists else "add",
+                         "item": {"path": path},
+                         "newContent": {"content": content,
+                                        "contentType": "rawtext"}}]}]}
+    return api_post(url, headers, body, debug)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# YAML secret.yaml (stringData) — sin yaml lib para merge seguro
+# ═══════════════════════════════════════════════════════════════════════════════
+def stringdata_keys(text: str) -> List[str]:
+    """Llaves presentes bajo ``stringData:`` en un yaml de secretos."""
+    if not text:
+        return []
+    if yaml:
+        try:
+            doc = yaml.safe_load(text) or {}
+            sd = doc.get("stringData") or {}
+            return [str(k) for k in sd.keys()]
+        except Exception:
+            pass
+    # fallback línea: llaves a 2+ espacios dentro del bloque stringData
+    keys, in_sd = [], False
+    for ln in text.splitlines():
+        if re.match(r"^stringData:\s*$", ln):
+            in_sd = True
+            continue
+        if in_sd:
+            if ln.strip() and not ln.startswith((" ", "\t")):
+                break
+            m = re.match(r"^\s+([A-Za-z0-9_\-.\[\]]+)\s*:", ln)
+            if m:
+                keys.append(m.group(1))
+    return keys
+
+
+def merge_secret_yaml(existing: Optional[str], name: str,
+                      keys: List[str]) -> Tuple[str, List[str], List[str]]:
+    """Fusiona llaves nuevas sin sobreescribir existentes.
+
+    Retorna (yaml_final, keys_nuevas, keys_ya_existentes)."""
+    keys = sorted(set(keys))
+    old_keys = set(stringdata_keys(existing or ""))
+    new_keys = [k for k in keys if k not in old_keys]
+    keep_keys = [k for k in keys if k in old_keys]
+
+    if existing:
+        try:
+            doc = yaml.safe_load(existing) if yaml else None
+        except Exception:
+            doc = None
+        if isinstance(doc, dict):
+            doc.setdefault("apiVersion", "v1")
+            doc.setdefault("kind", "Secret")
+            doc.setdefault("metadata", {"name": name})
+            sd = doc.get("stringData")
+            if not isinstance(sd, dict):
+                sd = {}
+            for k in new_keys:
+                sd[k] = ""
+            doc["stringData"] = sd
+            return (yaml.safe_dump(doc, sort_keys=False,
+                                   allow_unicode=True),
+                    new_keys, keep_keys)
+        # no parseable → insertar llaves nuevas bajo stringData por línea
+        add = "".join(f'  {k}: ""\n' for k in new_keys)
+        lines = existing.splitlines(keepends=True)
+        for i, ln in enumerate(lines):
+            if re.match(r"^stringData:\s*$", ln.rstrip()):
+                lines.insert(i + 1, add)
+                return ("".join(lines), new_keys, keep_keys)
+        return (existing.rstrip("\n") + "\nstringData:\n" + add,
+                new_keys, keep_keys)
+
+    # archivo nuevo
+    doc = {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {"name": name},
+        "type": "Opaque",
+        "stringData": {k: "" for k in keys},
+    }
+    if yaml:
+        text = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
+    else:
+        sd = "".join(f'  {k}: ""\n' for k in keys)
+        text = (f"apiVersion: v1\nkind: Secret\nmetadata:\n"
+                f"  name: {name}\ntype: Opaque\nstringData:\n{sd}")
+    return text, new_keys, keep_keys
+
+
+def tasks_read_secret_yaml(definition: Dict) -> List[Dict]:
+    """Tasks del CD cuyos inputs mencionan secret.yaml/secret.yml."""
+    rx = re.compile(r"secret\.ya?ml", re.I)
+    hits: List[Dict] = []
+    for env in definition.get("environments", []) or []:
+        for ph in env.get("deployPhases", []) or []:
+            for t in ph.get("workflowTasks", []) or []:
+                blob = json.dumps(t.get("inputs") or {})
+                if rx.search(blob):
+                    hits.append({"stage": env.get("name", ""),
+                                 "task": t.get("name", ""),
+                                 "enabled": bool(
+                                     t.get("enabled", True))})
+    return hits
+
+
+def parse_ids(text: str) -> List[int]:
+    return [int(x) for x in re.findall(r"\d+", text or "")]
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# REPORTES (consola)
+# ═══════════════════════════════════════════════════════════════════════════════
+def _print(txt: str = "") -> None:
+    if RICH and console:
+        console.print(txt)
+    else:
+        print(re.sub(r"\[/?[^\]]+\]", "", txt))
+
+
+def plan_rows(defs_ctx: List[Dict], branches: List[str]) -> List[Dict]:
+    """Reporte previo: por def×rama qué se crearía/actualizaría."""
+    rows = []
+    for ctx in defs_ctx:
+        comp = ctx["component"]
+        svars = sorted(ctx["secret_vars"].keys())
+        for br in branches:
+            info = ctx["files"].get(br, {})
+            exists = info.get("exists", False)
+            merged = info.get("new_keys", [])
+            kept = info.get("keep_keys", [])
+            rows.append({
+                "def_id": ctx["def_id"], "name": ctx["name"],
+                "component": comp, "branch": br,
+                "path": f"/{comp}/{SECRET_FILE}",
+                "file": "existe" if exists else "NUEVO",
+                "total_vars": len(svars),
+                "a_crear": len(merged), "existentes": len(kept),
+                "keys_nuevas": merged, "branch_missing":
+                    info.get("branch_missing", False)})
+    return rows
+
+
+def print_plan(rows: List[Dict]) -> None:
+    _print("\n[bold]═══ Reporte previo — secret.yaml ═══[/]")
+    if RICH and console:
+        t = Table(box=box.ROUNDED)
+        for col in ("DEF ID", "PIPELINE", "RAMA", "ARCHIVO",
+                    "VARS", "NUEVAS", "YA EXISTEN", "LLAVES NUEVAS"):
+            t.add_column(col, overflow="fold")
+        for r in rows:
+            if r["branch_missing"]:
+                estado = "[red]rama inexistente[/]"
+            else:
+                estado = f"{r['file']}"
+            t.add_row(str(r["def_id"]), r["name"], r["branch"],
+                      estado, str(r["total_vars"]),
+                      str(r["a_crear"]), str(r["existentes"]),
+                      ", ".join(r["keys_nuevas"][:8])
+                      + ("…" if len(r["keys_nuevas"]) > 8 else ""))
+        console.print(t)
+    else:
+        for r in rows:
+            print(f"  [{r['def_id']}] {r['name']} | {r['branch']} | "
+                  f"{r['file']} | vars:{r['total_vars']} "
+                  f"nuevas:{r['a_crear']} exist:{r['existentes']}")
+
+
+def print_validation(rows: List[Dict]) -> None:
+    _print("\n[bold]═══ Validación variables secretas vs secret.yaml "
+           "═══[/]")
+    if RICH and console:
+        t = Table(box=box.ROUNDED)
+        for col in ("DEF ID", "PIPELINE", "RAMA", "VARIABLE",
+                    "EN SECRET.YAML"):
+            t.add_column(col, overflow="fold")
+        for r in rows:
+            ok = r["present"]
+            t.add_row(str(r["def_id"]), r["name"], r["branch"],
+                      r["var"],
+                      "[green]OK[/]" if ok else "[red]FALTA[/]")
+        console.print(t)
+    else:
+        for r in rows:
+            print(f"  [{r['def_id']}] {r['branch']} {r['var']} "
+                  f"{'OK' if r['present'] else 'FALTA'}")
+
+
+def print_task_hits(ctx_list: List[Dict]) -> None:
+    _print("\n[bold]═══ Validación lectura de secret.yaml en tasks "
+           "═══[/]")
+    if RICH and console:
+        t = Table(box=box.ROUNDED)
+        for col in ("DEF ID", "PIPELINE", "STAGE", "TASK",
+                    "LEE SECRET.YAML"):
+            t.add_column(col, overflow="fold")
+        for ctx in ctx_list:
+            if not ctx["task_hits"]:
+                t.add_row(str(ctx["def_id"]), ctx["name"], "—", "—",
+                          "[red]NO[/]")
+            for h in ctx["task_hits"]:
+                t.add_row(str(ctx["def_id"]), ctx["name"],
+                          h["stage"], h["task"],
+                          "[green]SI[/]" if h["enabled"]
+                          else "[yellow]SI (deshabilitada)[/]")
+        console.print(t)
+    else:
+        for ctx in ctx_list:
+            hits = ctx["task_hits"]
+            print(f"  [{ctx['def_id']}] {ctx['name']}: "
+                  + ("; ".join(f"{h['stage']}/{h['task']}"
+                              for h in hits) if hits else "NO"))
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# NÚCLEO
+# ═══════════════════════════════════════════════════════════════════════════════
+def load_contexts(org: str, project: str, headers: Dict, ids: List[int],
+                  props_repo: Optional[Dict], debug: bool) -> List[Dict]:
+    """Por cada defId: definition + secret vars + componente."""
+    ctxs = []
+    for did in ids:
+        definition = get_release_definition(org, project, did,
+                                            headers, debug)
+        if not definition:
+            _print(f"[red]  ✘ definitionId {did}: no encontrado[/]")
+            continue
+        comp = component_repo_name(definition, props_repo)
+        svars = secret_variables(definition)
+        hits = tasks_read_secret_yaml(definition)
+        ctxs.append({"def_id": did,
+                     "name": definition.get("name", str(did)),
+                     "component": comp, "secret_vars": svars,
+                     "task_hits": hits, "files": {}})
+    return ctxs
+
+
+def scan_files(org: str, project: str, headers: Dict, ctxs: List[Dict],
+               props_repo_id: str, branches: List[str],
+               debug: bool) -> None:
+    """Carga contenido actual de secret.yaml por rama + plan de merge."""
+    for ctx in ctxs:
+        comp = ctx["component"]
+        path = f"/{comp}/{SECRET_FILE}"
+        svars = sorted(ctx["secret_vars"].keys())
+        for br in branches:
+            head = get_branch_head(org, project, props_repo_id, br,
+                                   headers, debug)
+            info: Dict[str, Any] = {"head": head,
+                                    "branch_missing": not head,
+                                    "exists": False, "content": None,
+                                    "new_keys": [], "keep_keys": [],
+                                    "final_text": ""}
+            if head:
+                cur = get_file_content(org, project, props_repo_id,
+                                       path, br, headers, debug)
+                info["exists"] = cur is not None
+                info["content"] = cur
+                text, newk, keep = merge_secret_yaml(
+                    cur, comp, svars)
+                info["final_text"] = text
+                info["new_keys"] = newk
+                info["keep_keys"] = keep
+            ctx["files"][br] = info
+
+
+def apply_plan(org: str, project: str, headers: Dict, ctxs: List[Dict],
+               props_repo_id: str, branches: List[str], outdir,
+               debug: bool) -> List[Dict]:
+    """Push de secret.yaml por def×rama + backup local previo."""
+    results = []
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    for ctx in ctxs:
+        comp = ctx["component"]
+        path = f"/{comp}/{SECRET_FILE}"
+        for br in branches:
+            info = ctx["files"].get(br, {})
+            if info.get("branch_missing"):
+                results.append({**ctx, "branch": br,
+                                "status": "SKIP-rama-inexistente"})
+                continue
+            if not info.get("new_keys") and info.get("exists"):
+                results.append({**ctx, "branch": br,
+                                "status": "OK-sin-cambios"})
+                continue
+            # backup del archivo previo (si existe)
+            if info.get("exists") and info.get("content"):
+                bkp = outdir / (f"secret_yaml_backup_{comp}_{br}_"
+                                f"{ts}.yaml")
+                bkp.write_text(info["content"], encoding="utf-8")
+                info["backup"] = str(bkp)
+            resp = push_file(
+                org, project, props_repo_id, br,
+                info["head"], path, info["final_text"],
+                f"chore: secret.yaml {comp} ({len(info['new_keys'])} "
+                f"llaves nuevas)",
+                headers, info["exists"], debug)
+            results.append({**ctx, "branch": br,
+                            "status": "APLICADO" if resp else "ERROR",
+                            "backup": info.get("backup", "")})
+    return results
+
+
+def validate_vars(org: str, project: str, headers: Dict,
+                  ctxs: List[Dict], props_repo_id: str,
+                  branches: List[str], debug: bool) -> List[Dict]:
+    """Matriz var×rama: presente en secret.yaml?"""
+    rows = []
+    for ctx in ctxs:
+        comp = ctx["component"]
+        path = f"/{comp}/{SECRET_FILE}"
+        for br in branches:
+            cur = get_file_content(org, project, props_repo_id, path,
+                                   br, headers, debug)
+            keys = set(stringdata_keys(cur or ""))
+            for vn in sorted(ctx["secret_vars"].keys()):
+                rows.append({"def_id": ctx["def_id"],
+                             "name": ctx["name"], "branch": br,
+                             "var": vn, "present": vn in keys})
+    return rows
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# CLI + MENÚ
+# ═══════════════════════════════════════════════════════════════════════════════
+def get_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        description="Secret.yaml Manager — menú interactivo AzDO")
+    p.add_argument("--pat", required=True)
+    p.add_argument("--org", "-g", default=DEFAULT_ORG_URL)
+    p.add_argument("--project", "-p", default=None,
+                   help="Proyecto (si se omite se pregunta en el menú)")
+    p.add_argument("--action", choices=["create", "validate-vars",
+                                        "validate-tasks", "menu"],
+                   default="menu")
+    p.add_argument("--definition-ids", default="",
+                   help="Ids separados por comas (o uno solo)")
+    p.add_argument("--branches", default="develop,qa,master",
+                   help="Ramas destino de properties")
+    p.add_argument("--properties-repo", default=PROPERTIES_REPO_HINT)
+    p.add_argument("--yes", action="store_true",
+                   help="Aplicar sin pedir confirmación (create)")
+    p.add_argument("--debug", action="store_true")
+    return p.parse_args()
+
+
+def _ask(prompt: str, default: str = "") -> str:
+    val = input(f"{prompt}"
+                + (f" [{default}]" if default else "") + ": ").strip()
+    return val or default
+
+
+def main() -> int:
+    if requests is None:
+        print("❌ Falta 'requests' (pip install requests)")
+        return 2
+    args = get_args()
+    org = args.org.rstrip("/")
+    headers = make_headers(args.pat)
+
+    _print("[bold cyan]🔐 Secret.yaml Manager — AzDO CD[/] "
+           f"[dim]v{__version__}[/]")
+
+    project = args.project or _ask(
+        "Proyecto AzDO donde buscar los definitionId", DEFAULT_PROJECT)
+    _print(f"[dim]Org:[/] {org}  [dim]Proyecto:[/] {project}")
+
+    action = args.action
+    while True:
+        if action == "menu":
+            print("\n  1) Crear/actualizar secret.yaml (develop/qa/master)")
+            print("  2) Validar variables secretas en secret.yaml")
+            print("  3) Validar lectura de secret.yaml en tasks del CD")
+            print("  0) Salir")
+            sel = _ask("Opción", "1")
+            if sel == "0":
+                return 0
+            action = {"1": "create", "2": "validate-vars",
+                      "3": "validate-tasks"}.get(sel, "menu")
+            if action == "menu":
+                continue
+
+        # ids (uno o separados por comas)
+        ids = parse_ids(args.definition_ids) or parse_ids(
+            _ask("definitionId(s) del pipeline CD (comas para varios)"))
+        if not ids:
+            _print("[red]Sin definitionId válido[/]")
+            action = "menu"
+            continue
+
+        branches = [b.strip() for b in args.branches.split(",") if b.strip()]
+        if action == "create" and not args.definition_ids:
+            branches = [b.strip() for b in _ask(
+                "Ramas destino (comas)", ",".join(branches)).split(",")
+                if b.strip()]
+
+        repos = get_repositories(org, project, headers, args.debug)
+        props_repo = find_properties_repo(
+            repos, args.properties_repo)
+        if not props_repo:
+            _print("[red]✘ Repo de properties no encontrado[/]")
+            return 1
+        _print(f"[dim]Repo properties:[/] {props_repo.get('name')}")
+
+        ctxs = load_contexts(org, project, headers, ids, props_repo,
+                             args.debug)
+        if not ctxs:
+            _print("[red]Ningún definitionId resolvió[/]")
+            action = "menu"
+            continue
+
+        outdir = get_output_dir("outcome")
+
+        if action == "create":
+            scan_files(org, project, headers, ctxs, props_repo["id"],
+                       branches, args.debug)
+            rows = plan_rows(ctxs, branches)
+            print_plan(rows)
+            if not args.yes:
+                if _ask("¿Aplicar? (s/n)", "n").lower() != "s":
+                    _print("[yellow]Cancelado por el usuario[/]")
+                    action = "menu"
+                    args.definition_ids = ""
+                    continue
+            res = apply_plan(org, project, headers, ctxs,
+                             props_repo["id"], branches, outdir,
+                             args.debug)
+            for r in res:
+                _print(f"  [{r['def_id']}] {r['component']}@{r['branch']}"
+                       f" → {r['status']}"
+                       + (f" (backup: {r['backup']})"
+                          if r.get("backup") else ""))
+        elif action == "validate-vars":
+            rows = validate_vars(org, project, headers, ctxs,
+                                 props_repo["id"], branches,
+                                 args.debug)
+            print_validation(rows)
+            nmiss = sum(1 for r in rows if not r["present"])
+            _print(f"\n[{'red' if nmiss else 'green'}]"
+                   f"{nmiss} variable(s) faltante(s)[/]")
+        elif action == "validate-tasks":
+            print_task_hits(ctxs)
+
+        # en modo menú vuelve al ciclo; en modo CLI sale
+        if args.action != "menu":
+            return 0
+        action = "menu"
+        args.definition_ids = ""
+
+
+if __name__ == "__main__":
+    sys.exit(main())
