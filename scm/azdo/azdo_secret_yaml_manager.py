@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-azdo_secret_yaml_manager.py — Secret.yaml Manager (opción 52)
+azdo_secret_yaml_manager.py — Secret.yaml Manager (opción 54)
 
 Menú interactivo sobre los pipelines CD (release definitions) de AzDO:
 
