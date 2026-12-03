@@ -74,6 +74,8 @@ try:
     from rich.console import Console
     from rich.table import Table
     from rich import box
+    from rich.progress import (Progress, SpinnerColumn, BarColumn,
+                               TextColumn, TimeElapsedColumn)
     console = Console()
     RICH = True
 except ImportError:
@@ -81,7 +83,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.12"
+__version__ = "1.0.13"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -89,6 +91,36 @@ PROPERTIES_REPO_HINT = "properties"
 SECRET_FILE = "secret.yaml"
 DEFAULT_BRANCHES = ["develop", "QA"]
 DEFAULT_TIMEZONE = "America/Mazatlan"
+
+
+class _Progress:
+    """Spinner + barra Rich para fases largas (no-op sin rich)."""
+
+    def __init__(self, desc: str, total: int):
+        self._p = None
+        self._t = None
+        if RICH and console and total:
+            self._p = Progress(
+                SpinnerColumn(),
+                TextColumn("{task.description}"),
+                BarColumn(),
+                TextColumn("{task.completed}/{task.total}"),
+                TimeElapsedColumn(),
+                console=console, transient=True)
+            self._t = self._p.add_task(desc, total=total)
+
+    def __enter__(self):
+        if self._p:
+            self._p.start()
+        return self
+
+    def advance(self, n: int = 1) -> None:
+        if self._p:
+            self._p.advance(self._t, n)
+
+    def __exit__(self, *_):
+        if self._p:
+            self._p.stop()
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -735,9 +767,18 @@ def load_contexts(org: str, project: str, headers: Dict, ids: List[int],
                 "namespace": ns}, ""
 
     if len(ids) > 4:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            results = list(ex.map(_one, ids))
+        from concurrent.futures import (ThreadPoolExecutor,
+                                        as_completed)
+        ordered: Dict[int, Tuple] = {}
+        with _Progress(f"Cargando {len(ids)} definiciones CD…",
+                       len(ids)) as prog, \
+                ThreadPoolExecutor(max_workers=8) as ex:
+            futs = {ex.submit(_one, did): i
+                    for i, did in enumerate(ids)}
+            for f in as_completed(futs):
+                ordered[futs[f]] = f.result()
+                prog.advance()
+        results = [ordered[i] for i in range(len(ids))]
     else:
         results = [_one(d) for d in ids]
 
@@ -760,33 +801,40 @@ def scan_files(org: str, project: str, headers: Dict, ctxs: List[Dict],
                props_repo_id: str, branches: List[str],
                debug: bool) -> None:
     """Carga contenido actual de secret.yaml por rama + plan de merge."""
-    for ctx in ctxs:
-        comp = ctx["component"]
-        path = f"/{comp}/{SECRET_FILE}"
-        svars = sorted(ctx["secret_vars"].keys())
-        for br in branches:
-            head = get_branch_head(org, project, props_repo_id, br,
-                                   headers, debug)
-            info: Dict[str, Any] = {"head": head,
-                                    "branch_missing": not head,
-                                    "exists": False, "content": None,
-                                    "new_keys": [], "keep_keys": [],
-                                    "final_text": ""}
-            if head:
-                cur = get_file_content(org, project, props_repo_id,
-                                       path, br, headers, debug)
-                info["exists"] = cur is not None
-                info["content"] = cur
-                sd, dt = split_secret_keys(svars)
-                vals = {k: ctx["secret_vars"][k].get("value", "")
-                        for k in svars}
-                text, newk, keep = merge_secret_yaml(
-                    cur, comp, sd, dt,
-                    ctx.get("namespace", ""), vals)
-                info["final_text"] = text
-                info["new_keys"] = newk
-                info["keep_keys"] = keep
-            ctx["files"][br] = info
+    with _Progress(f"Escaneando secret.yaml ×{len(branches)} ramas "
+                   f"({len(ctxs)} pipelines)…",
+                   len(ctxs) * len(branches)) as prog:
+        for ctx in ctxs:
+            comp = ctx["component"]
+            path = f"/{comp}/{SECRET_FILE}"
+            svars = sorted(ctx["secret_vars"].keys())
+            for br in branches:
+                head = get_branch_head(org, project, props_repo_id,
+                                       br, headers, debug)
+                info: Dict[str, Any] = {"head": head,
+                                        "branch_missing": not head,
+                                        "exists": False,
+                                        "content": None,
+                                        "new_keys": [],
+                                        "keep_keys": [],
+                                        "final_text": ""}
+                if head:
+                    cur = get_file_content(org, project,
+                                           props_repo_id, path, br,
+                                           headers, debug)
+                    info["exists"] = cur is not None
+                    info["content"] = cur
+                    sd, dt = split_secret_keys(svars)
+                    vals = {k: ctx["secret_vars"][k].get("value", "")
+                            for k in svars}
+                    text, newk, keep = merge_secret_yaml(
+                        cur, comp, sd, dt,
+                        ctx.get("namespace", ""), vals)
+                    info["final_text"] = text
+                    info["new_keys"] = newk
+                    info["keep_keys"] = keep
+                ctx["files"][br] = info
+                prog.advance()
 
 
 def apply_plan(org: str, project: str, headers: Dict, ctxs: List[Dict],
@@ -880,9 +928,19 @@ def coverage_report(org: str, project: str, headers: Dict,
             branches_ok == len(branches)
 
     if len(ctxs) > 4:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            results = list(ex.map(_scan, ctxs))
+        from concurrent.futures import (ThreadPoolExecutor,
+                                        as_completed)
+        ordered: Dict[int, Tuple] = {}
+        with _Progress(f"Revisando secret.yaml ×{len(branches)} "
+                       f"ramas ({len(ctxs)} pipelines)…",
+                       len(ctxs)) as prog, \
+                ThreadPoolExecutor(max_workers=8) as ex:
+            futs = {ex.submit(_scan, c): i
+                    for i, c in enumerate(ctxs)}
+            for f in as_completed(futs):
+                ordered[futs[f]] = f.result()
+                prog.advance()
+        results = [ordered[i] for i in range(len(ctxs))]
     else:
         results = [_scan(c) for c in ctxs]
 
