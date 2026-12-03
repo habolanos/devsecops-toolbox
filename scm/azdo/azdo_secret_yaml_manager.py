@@ -71,7 +71,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.5"
+__version__ = "1.0.6"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -224,6 +224,24 @@ def component_repo_name(definition: Dict,
             if cnorm and cnorm in dnorm:
                 return c
         return candidates[0]
+    # fallback 2: nombre de repo del proyecto contenido en el nombre
+    # de la def (la def suele llamarse <componente>-…-CD) — el más
+    # largo gana
+    dnorm = re.sub(r"[-_\s]", "",
+                   (definition.get("name") or "").lower())
+    best = None
+    for r in (repos or []):
+        rname = (r.get("name") or "")
+        if "properties" in rname.lower():
+            continue
+        rnorm = re.sub(r"[-_\s]", "", rname.lower())
+        if rnorm and rnorm in dnorm and (
+                best is None
+                or len(rnorm) > len(re.sub(r"[-_\s]", "",
+                                           best.lower()))):
+            best = rname
+    if best:
+        return best
     name = (definition.get("name") or "").strip()
     return re.sub(r"[-_\s]+CD$", "", name, flags=re.I) or name
 

@@ -138,6 +138,20 @@ def test_component_repo_name_by_id_and_prefix():
         "cds-oms-businessunit-address-daily"
 
 
+def test_component_repo_name_repos_prefix_fallback():
+    """Artifacts sin repo resoluble → matchea nombre de repo contra el
+    nombre de la def."""
+    d = {"name": "cds-oms-businessunit-address-daily-dag-CD",
+         "artifacts": [{"type": "Build",
+                        "definitionReference": {}}]}
+    props = {"id": "guid-props", "name": "properties"}
+    repos = [{"id": "guid-props", "name": "properties"},
+             {"id": "guid-comp",
+              "name": "cds-oms-businessunit-address-daily"}]
+    assert m.component_repo_name(d, props, repos) == \
+        "cds-oms-businessunit-address-daily"
+
+
 # ── tasks_read_secret_yaml ────────────────────────────────────────────
 def test_tasks_read_secret_yaml_hit():
     hits = m.tasks_read_secret_yaml(DEF)
