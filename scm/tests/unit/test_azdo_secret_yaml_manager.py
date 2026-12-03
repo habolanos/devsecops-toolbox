@@ -296,6 +296,51 @@ def test_filled_keys_empty_text():
     assert m.stringdata_filled_keys("") == []
 
 
+# ── list_release_definitions ──────────────────────────────────────────
+def test_list_release_definitions_pagination(monkeypatch):
+    calls = {"n": 0}
+
+    class _R:
+        def __init__(self, val, tok=None):
+            self._v = val
+            self.headers = (
+                {"x-ms-continuationtoken": tok} if tok else {})
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"value": self._v}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _R([{"id": 1}], "tok2")
+        return _R([{"id": 2}, {"id": 3}])
+
+    monkeypatch.setattr(m.requests, "get", fake_get)
+    defs = m.list_release_definitions("https://dev.azure.com/o",
+                                      "p", {})
+    assert [d["id"] for d in defs] == [1, 2, 3]
+    assert calls["n"] == 2
+
+
+# ── validate_vars incluye componente (columna REPOSITORIO) ────────────
+def test_validate_vars_row_has_component(monkeypatch):
+    monkeypatch.setattr(
+        m, "get_file_content",
+        lambda *a, **k: 'stringData:\n  A: "x"\n')
+    ctxs = [{"def_id": 1, "name": "p", "component": "my-repo",
+             "secret_vars": {"A": "release", "B": "release"},
+             "task_hits": [], "files": {}}]
+    rows = m.validate_vars("o", "p", {}, ctxs, "rid",
+                           ["develop"], False)
+    assert len(rows) == 2
+    assert rows[0]["component"] == "my-repo"
+    assert rows[0]["present"] is True     # A está en stringData
+    assert rows[1]["present"] is False    # B falta
+
+
 # ── coverage_report ───────────────────────────────────────────────────
 def test_coverage_report(monkeypatch):
     calls = {}

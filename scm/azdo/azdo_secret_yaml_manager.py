@@ -16,6 +16,8 @@ Menú interactivo sobre los pipelines CD (release definitions) de AzDO:
      como llaves en ``/<componente>/secret.yaml`` por rama.
   3. Validador: verifica si alguna task del pipeline CD ya lee
      ``secret.yaml`` (inputs con 'secret.yaml'/'secret.yml').
+  4. Reporte de cobertura por dimensión sobre TODOS los pipelines CD
+     del proyecto (o los --definition-ids dados).
 
 IMPORTANTE: AzDO enmascara el VALOR de las variables secretas (la API
 devuelve null) — el yaml genera las KEYS con valor vacío "" para que el
@@ -71,7 +73,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.9"
+__version__ = "1.0.10"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -166,6 +168,35 @@ def get_release_definition(org: str, project: str, def_id: int,
     return api_get(url, headers,
                    {"api-version": API_VERSION,
                     "$expand": "environments"}, debug)
+
+
+def list_release_definitions(org: str, project: str, headers: Dict,
+                             debug: bool = False) -> List[Dict]:
+    """TODAS las release definitions del proyecto (paginación
+    x-ms-continuationtoken — VSRM ignora $skip)."""
+    url = (f"{vsrm(org)}/{quote(project, safe='')}"
+           f"/_apis/release/definitions")
+    out: List[Dict] = []
+    token = None
+    while True:
+        params = {"api-version": API_VERSION, "$top": 500}
+        if token:
+            params["continuationToken"] = token
+        try:
+            r = requests.get(url, headers=headers, params=params,
+                             timeout=30)
+            r.raise_for_status()
+            data = r.json()
+            out.extend(data.get("value", []))
+            token = r.headers.get("x-ms-continuationtoken")
+            if not token:
+                break
+        except Exception as e:
+            LAST_ERROR[0] = str(e)
+            if debug:
+                print(f"[DEBUG] list defs: {e}")
+            break
+    return out
 
 
 def get_repositories(org: str, project: str, headers: Dict,
@@ -560,24 +591,26 @@ def print_plan(rows: List[Dict]) -> None:
     _print("\n[bold]═══ Reporte previo — secret.yaml ═══[/]")
     if RICH and console:
         t = Table(box=box.ROUNDED)
-        for col in ("DEF ID", "PIPELINE", "RAMA", "ARCHIVO",
-                    "VARS", "NUEVAS", "YA EXISTEN", "LLAVES NUEVAS"):
+        for col in ("DEF ID", "PIPELINE", "REPOSITORIO", "RAMA",
+                    "ARCHIVO", "VARS", "NUEVAS", "YA EXISTEN",
+                    "LLAVES NUEVAS"):
             t.add_column(col, overflow="fold")
         for r in rows:
             if r["branch_missing"]:
                 estado = "[red]rama inexistente[/]"
             else:
                 estado = f"{r['file']}"
-            t.add_row(str(r["def_id"]), r["name"], r["branch"],
-                      estado, str(r["total_vars"]),
+            t.add_row(str(r["def_id"]), r["name"], r["component"],
+                      r["branch"], estado, str(r["total_vars"]),
                       str(r["a_crear"]), str(r["existentes"]),
                       ", ".join(r["keys_nuevas"][:8])
                       + ("…" if len(r["keys_nuevas"]) > 8 else ""))
         console.print(t)
     else:
         for r in rows:
-            print(f"  [{r['def_id']}] {r['name']} | {r['branch']} | "
-                  f"{r['file']} | vars:{r['total_vars']} "
+            print(f"  [{r['def_id']}] {r['name']} | {r['component']} | "
+                  f"{r['branch']} | {r['file']} | "
+                  f"vars:{r['total_vars']} "
                   f"nuevas:{r['a_crear']} exist:{r['existentes']}")
 
 
@@ -586,18 +619,19 @@ def print_validation(rows: List[Dict]) -> None:
            "═══[/]")
     if RICH and console:
         t = Table(box=box.ROUNDED)
-        for col in ("DEF ID", "PIPELINE", "RAMA", "VARIABLE",
-                    "EN SECRET.YAML"):
+        for col in ("DEF ID", "PIPELINE", "REPOSITORIO", "RAMA",
+                    "VARIABLE", "EN SECRET.YAML"):
             t.add_column(col, overflow="fold")
         for r in rows:
             ok = r["present"]
-            t.add_row(str(r["def_id"]), r["name"], r["branch"],
-                      r["var"],
+            t.add_row(str(r["def_id"]), r["name"], r["component"],
+                      r["branch"], r["var"],
                       "[green]OK[/]" if ok else "[red]FALTA[/]")
         console.print(t)
     else:
         for r in rows:
-            print(f"  [{r['def_id']}] {r['branch']} {r['var']} "
+            print(f"  [{r['def_id']}] {r['component']} {r['branch']} "
+                  f"{r['var']} "
                   f"{'OK' if r['present'] else 'FALTA'}")
 
 
@@ -606,23 +640,24 @@ def print_task_hits(ctx_list: List[Dict]) -> None:
            "═══[/]")
     if RICH and console:
         t = Table(box=box.ROUNDED)
-        for col in ("DEF ID", "PIPELINE", "STAGE", "TASK",
-                    "LEE SECRET.YAML"):
+        for col in ("DEF ID", "PIPELINE", "REPOSITORIO", "STAGE",
+                    "TASK", "LEE SECRET.YAML"):
             t.add_column(col, overflow="fold")
         for ctx in ctx_list:
             if not ctx["task_hits"]:
-                t.add_row(str(ctx["def_id"]), ctx["name"], "—", "—",
-                          "[red]NO[/]")
+                t.add_row(str(ctx["def_id"]), ctx["name"],
+                          ctx["component"], "—", "—", "[red]NO[/]")
             for h in ctx["task_hits"]:
                 t.add_row(str(ctx["def_id"]), ctx["name"],
-                          h["stage"], h["task"],
+                          ctx["component"], h["stage"], h["task"],
                           "[green]SI[/]" if h["enabled"]
                           else "[yellow]SI (deshabilitada)[/]")
         console.print(t)
     else:
         for ctx in ctx_list:
             hits = ctx["task_hits"]
-            print(f"  [{ctx['def_id']}] {ctx['name']}: "
+            print(f"  [{ctx['def_id']}] {ctx['name']} "
+                  f"({ctx['component']}): "
                   + ("; ".join(f"{h['stage']}/{h['task']}"
                               for h in hits) if hits else "NO"))
 
@@ -633,30 +668,50 @@ def print_task_hits(ctx_list: List[Dict]) -> None:
 def load_contexts(org: str, project: str, headers: Dict, ids: List[int],
                   props_repo: Optional[Dict],
                   repos: Optional[List[Dict]] = None,
-                  debug: bool = False) -> List[Dict]:
-    """Por cada defId: definition + secret vars + componente."""
-    ctxs = []
-    for did in ids:
+                  debug: bool = False,
+                  quiet: bool = False) -> List[Dict]:
+    """Por cada defId: definition + secret vars + componente.
+
+    Paralelo (>4 ids). ``quiet`` suprime los ✘ por def (modo
+    listado completo) y solo imprime el total omitido."""
+    def _one(did: int) -> Tuple[Optional[Dict], str]:
         definition = get_release_definition(org, project, did,
                                             headers, debug)
         if not definition:
-            _print(f"[red]  ✘ definitionId {did}: no encontrado "
-                   f"({LAST_ERROR[0] or 'sin detalle'}) — "
-                   f"¿es un release/CD, no CI?[/]")
-            continue
+            return None, (f"no encontrado "
+                          f"({LAST_ERROR[0] or 'sin detalle'}) — "
+                          f"¿es un release/CD, no CI?")
         comp = component_repo_name(definition, props_repo, repos)
         if not comp:
-            _print(f"[red]  ✘ definitionId {did}: sin artifact Git "
-                   f"source — omitido[/]")
-            continue
+            return None, "sin artifact Git source"
         svars = secret_variables(definition)
         hits = tasks_read_secret_yaml(definition)
         ns = var_value(definition, "artifact.namespace")
-        ctxs.append({"def_id": did,
-                     "name": definition.get("name", str(did)),
-                     "component": comp, "secret_vars": svars,
-                     "task_hits": hits, "files": {},
-                     "namespace": ns})
+        return {"def_id": did,
+                "name": definition.get("name", str(did)),
+                "component": comp, "secret_vars": svars,
+                "task_hits": hits, "files": {},
+                "namespace": ns}, ""
+
+    if len(ids) > 4:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            results = list(ex.map(_one, ids))
+    else:
+        results = [_one(d) for d in ids]
+
+    ctxs, skipped = [], 0
+    for (ctx, err), did in zip(results, ids):
+        if ctx:
+            ctxs.append(ctx)
+            continue
+        skipped += 1
+        if not quiet:
+            _print(f"[red]  ✘ definitionId {did}: {err} — "
+                   f"omitido[/]")
+    if quiet and skipped:
+        _print(f"[dim]{skipped} pipeline(s) omitidos (sin artifact "
+               f"Git / no encontrados)[/]")
     return ctxs
 
 
@@ -742,7 +797,8 @@ def validate_vars(org: str, project: str, headers: Dict,
             keys = all_secret_keys(cur or "")
             for vn in sorted(ctx["secret_vars"].keys()):
                 rows.append({"def_id": ctx["def_id"],
-                             "name": ctx["name"], "branch": br,
+                             "name": ctx["name"], "component": comp,
+                             "branch": br,
                              "var": vn, "present": vn in keys})
     return rows
 
@@ -752,18 +808,13 @@ def coverage_report(org: str, project: str, headers: Dict,
                     branches: List[str], debug: bool
                     ) -> Tuple[List[Dict], Dict[str, float]]:
     """Reporte de cobertura por dimensión: archivo existe?, vars
-    presentes?, vars con valor?."""
-    rows: List[Dict] = []
-    comps_ok = set()
-    comps_all = set()
-    pipes_ok = set()
-    for ctx in ctxs:
+    presentes?, vars con valor?. Paralelo por pipeline."""
+    def _scan(ctx: Dict) -> Tuple[List[Dict], str, bool, bool]:
         comp = ctx["component"]
-        comps_all.add(comp)
         path = f"/{comp}/{SECRET_FILE}"
         svars = sorted(ctx["secret_vars"].keys())
+        crows: List[Dict] = []
         comp_has_file = False
-        pipe_covered = bool(svars) is False or None
         branches_ok = 0
         for br in branches:
             cur = get_file_content(org, project, props_repo_id, path,
@@ -775,17 +826,32 @@ def coverage_report(org: str, project: str, headers: Dict,
             exists = cur is not None
             comp_has_file = comp_has_file or exists
             branches_ok += int(exists)
-            rows.append({
+            crows.append({
                 "def_id": ctx["def_id"], "name": ctx["name"],
                 "component": comp, "branch": br,
                 "file": exists, "nvars": len(svars),
                 "present": len(present), "filled": len(withval),
                 "missing": [v for v in svars if v not in keys],
                 "empty": [v for v in present if v not in filled]})
-        if comp_has_file:
+        return crows, comp, comp_has_file, \
+            branches_ok == len(branches)
+
+    if len(ctxs) > 4:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            results = list(ex.map(_scan, ctxs))
+    else:
+        results = [_scan(c) for c in ctxs]
+
+    rows: List[Dict] = []
+    comps_ok, comps_all, pipes_ok = set(), set(), set()
+    for crows, comp, has_file, pipe_ok in results:
+        rows.extend(crows)
+        comps_all.add(comp)
+        if has_file:
             comps_ok.add(comp)
-        if branches_ok == len(branches):
-            pipes_ok.add(ctx["def_id"])
+        if pipe_ok:
+            pipes_ok.add(crows[0]["def_id"])
     tot_vars = sum(r["nvars"] for r in rows)
     summary = {
         "repositorios": (100.0 * len(comps_ok) / len(comps_all)
@@ -808,7 +874,7 @@ def print_coverage(rows: List[Dict], summary: Dict[str, float],
     _print("\n[bold]═══ Reporte de cobertura secret.yaml ═══[/]")
     if RICH and console:
         t = Table(box=box.ROUNDED)
-        for col in ("DEF ID", "PIPELINE", "REPO/COMP", "RAMA",
+        for col in ("DEF ID", "PIPELINE", "REPOSITORIO", "RAMA",
                     "ARCHIVO", "VARS", "EN YAML", "CON VALOR",
                     "FALTANTES"):
             t.add_column(col, overflow="fold")
@@ -924,9 +990,18 @@ def main() -> int:
             if action == "menu":
                 continue
 
-        # ids (uno o separados por comas)
-        ids = parse_ids(args.definition_ids) or parse_ids(
-            _ask("definitionId(s) del pipeline CD (comas para varios)"))
+        # ids: opción 4 (report) lista TODOS los pipelines CD del
+        # proyecto salvo --definition-ids explícito; el resto pregunta
+        if action == "report" and not args.definition_ids:
+            _print("[dim]Listando pipelines CD del proyecto…[/]")
+            defs = list_release_definitions(org, project, headers,
+                                            args.debug)
+            ids = [d["id"] for d in defs]
+            _print(f"[dim]{len(ids)} pipelines CD encontrados[/]")
+        else:
+            ids = parse_ids(args.definition_ids) or parse_ids(
+                _ask("definitionId(s) del pipeline CD "
+                     "(comas para varios)"))
         if not ids:
             _print("[red]Sin definitionId válido[/]")
             action = "menu"
@@ -948,7 +1023,8 @@ def main() -> int:
                                     branches, headers, args.debug)
 
         ctxs = load_contexts(org, project, headers, ids, props_repo,
-                             repos, args.debug)
+                             repos, args.debug,
+                             quiet=(action == "report"))
         if not ctxs:
             _print("[red]Ningún definitionId resolvió[/]")
             action = "menu"
