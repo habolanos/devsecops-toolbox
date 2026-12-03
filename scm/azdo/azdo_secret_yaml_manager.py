@@ -71,13 +71,13 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
 PROPERTIES_REPO_HINT = "properties"
 SECRET_FILE = "secret.yaml"
-DEFAULT_BRANCHES = ["develop", "qa", "master"]
+DEFAULT_BRANCHES = ["develop", "QA"]
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -259,6 +259,24 @@ def get_file_content(org: str, project: str, repo_id: str, path: str,
     if not data:
         return None
     return data.get("content")
+
+
+def resolve_branches(org: str, project: str, repo_id: str,
+                     wanted: List[str], headers: Dict,
+                     debug: bool = False) -> List[str]:
+    """Mapea los nombres dados a los nombres REALES de rama
+    (case-insensitive: 'qa' → 'QA')."""
+    url = (f"{org}/{quote(project, safe='')}"
+           f"/_apis/git/repositories/{repo_id}/refs")
+    data = api_get(url, headers,
+                   {"api-version": API_VERSION,
+                    "filter": "heads/"}, debug)
+    real = {}
+    for ref in (data or {}).get("value", []):
+        n = ref.get("name", "")
+        if n.startswith("refs/heads/"):
+            real[n[11:].lower()] = n[11:]
+    return [real.get(b.lower(), b) for b in wanted]
 
 
 def get_branch_head(org: str, project: str, repo_id: str, branch: str,
@@ -763,7 +781,7 @@ def get_args() -> argparse.Namespace:
                    default="menu")
     p.add_argument("--definition-ids", default="",
                    help="Ids separados por comas (o uno solo)")
-    p.add_argument("--branches", default="develop,qa,master",
+    p.add_argument("--branches", default="develop,QA",
                    help="Ramas destino de properties")
     p.add_argument("--properties-repo", default=PROPERTIES_REPO_HINT)
     p.add_argument("--yes", action="store_true",
@@ -828,7 +846,6 @@ def main() -> int:
             branches = [b.strip() for b in _ask(
                 "Ramas destino (comas)", ",".join(branches)).split(",")
                 if b.strip()]
-
         repos = get_repositories(org, project, headers, args.debug)
         props_repo = find_properties_repo(
             repos, args.properties_repo)
@@ -836,6 +853,8 @@ def main() -> int:
             _print("[red]✘ Repo de properties no encontrado[/]")
             return 1
         _print(f"[dim]Repo properties:[/] {props_repo.get('name')}")
+        branches = resolve_branches(org, project, props_repo["id"],
+                                    branches, headers, args.debug)
 
         ctxs = load_contexts(org, project, headers, ids, props_repo,
                              repos, args.debug)
