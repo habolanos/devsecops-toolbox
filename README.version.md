@@ -7,7 +7,7 @@
 
 ## Versión Actual
 
-**`1.9.109`** — 2026-12-03
+**`1.9.110`** — 2026-12-03
 
 ---
 
@@ -15,6 +15,7 @@
 
 | Fecha | Versión | Descripción | Archivos / Scope |
 |-------|---------|-------------|----------------|
+| 2026-12-03 | **1.9.110** | **Opción 54 (azdo): patrón `USER` en selección + Excel por defecto** — `_NAME_SECRET_RX` amplía a `PASS|PASSWORD|PWD|TOKEN|API|KEY|USER`: las vars no-secretas con USER en el nombre (`DB_USER`, `USERNAME`, …) ahora se seleccionan en todas las sub-opciones (create/validate-vars/report) con su valor real. El export de cada ejecución ahora genera **JSON + HTML + Excel** (`azdo_secret_yaml_<accion>_<ts>.xlsx` con hoja Data + Metadata/Summary); si falta pandas/openpyxl se advierte sin tumbar el resto. secret_yaml_manager v1.0.14. Tests: 34 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-03 | **1.9.109** | **Opción 54 (azdo): spinner + barra de progreso Rich en fases largas** — nuevo helper `_Progress` (SpinnerColumn + BarColumn + contador + elapsed, `transient`) conectado a `load_contexts` ("Cargando N definiciones CD…"), `scan_files` ("Escaneando secret.yaml ×ramas") y `coverage_report` ("Revisando secret.yaml ×ramas") — el modo paralelo ahora usa `as_completed` para avanzar la barra por cada pipeline resuelto. No-op sin rich ni con ≤4 items. El resumen por dimensión (%) ya existía al final del reporte (tabla "Cobertura por dimensión"). secret_yaml_manager v1.0.13. Tests: 34 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-03 | **1.9.108** | **Opción 54 (azdo): vars no-secretas por patrón de nombre + valores reales** — la selección de variables ahora incluye las NO marcadas `isSecret` cuyo nombre contiene `PASS|PASSWORD|PWD|TOKEN|API|KEY` (release + stages), con su **valor real** (no vienen enmascaradas): en `stringData:` va el valor plano y en `data:` codificado **base64** como exige K8s (las secretas siguen con `''`). `secret_variables` retorna `{name: {scope, secret, value}}` — primer scope gana (release > stage) salvo upgrade no-secreta→secreta; `merge_secret_yaml` acepta `values` para poblar llaves nuevas. secret_yaml_manager v1.0.12. Tests: +3 (34 módulo) | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-03 | **1.9.107** | **Opción 54 (azdo): export JSON+HTML por ejecución** — cada opción del menú ahora persiste sus resultados vía `ExportManager.export_default` (mismo patrón de las demás tools): `azdo_secret_yaml_{create,validate-vars,validate-tasks,report}_<ts>.{json,html}` en `outcome/` con metadata (tool/versión/org/proyecto, tz `America/Mazatlan`), stats de resumen (faltantes / % por dimensión) y tabla filtrable en HTML. `_flat` normaliza filas (dicts internos fuera, listas → csv). secret_yaml_manager v1.0.11. Tests: +1 (31 módulo) | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |

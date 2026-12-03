@@ -1731,7 +1731,8 @@ secretas del pipeline CD.
 1. **Crear/actualizar** `/{componente}/secret.yaml` en las ramas
    `develop`/`QA`/`master` — recolecta las variables `isSecret:true` del CD
    (scope release + stage) **más las no-secretas cuyo nombre contiene
-   `PASS`/`PASSWORD`/`PWD`/`TOKEN`/`API`/`KEY`**, muestra preview y pide
+   `PASS`/`PASSWORD`/`PWD`/`TOKEN`/`API`/`KEY`/`USER`**, muestra preview
+   y pide
    confirmación; backup del archivo previo en
    `outcome/secret_yaml_backup_*.yaml`.
 2. **Validar variables** — matriz variable × rama (OK/FALTA).
@@ -1782,9 +1783,10 @@ data:                              # vars con PASS / PASSWORD / TOKEN
 
 #### Export
 
-Cada ejecución guarda JSON + HTML en `outcome/` vía `ExportManager`
-(mismo patrón que las demás opciones): `azdo_secret_yaml_<accion>_<ts>.{json,html}`
-con metadata, stats y tabla filtrable.
+Cada ejecución guarda **JSON + HTML + Excel** en `outcome/` vía
+`ExportManager` (mismo patrón que las demás opciones):
+`azdo_secret_yaml_<accion>_<ts>.{json,html,xlsx}` con metadata, stats y
+tabla filtrable.
 
 Permisos PAT: `Code (Read & Write)` + `Release (Read)`. Tests: `scm/tests/unit/test_azdo_secret_yaml_manager.py` (34).
 
@@ -1878,6 +1880,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-03 | 1.9.110 | **Opción 54: patrón `USER` + Excel por defecto** — `USER` entra al regex de selección (todas las sub-opciones); export ahora JSON+HTML+**xlsx** por ejecución. secret_yaml_manager v1.0.14 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.109 | **Opción 54: spinner + barra de progreso en fases largas** — `Progress` Rich en carga de defs, escaneo de archivos y cobertura (avance por pipeline vía `as_completed`); resumen "Cobertura por dimensión" al final. secret_yaml_manager v1.0.13 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.108 | **Opción 54: vars no-secretas por nombre + valores reales** — selección amplia a `PASS/PASSWORD/PWD/TOKEN/API/KEY` en el nombre (release+stage) con valor real (plano en `stringData:`, base64 en `data:`); `secret_variables` → `{scope,secret,value}`; primer scope gana salvo upgrade a secreta. secret_yaml_manager v1.0.12. Tests: +3 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.107 | **Opción 54: export JSON+HTML por ejecución** — `ExportManager.export_default` tras cada acción → `azdo_secret_yaml_<accion>_<ts>.{json,html}` en `outcome/` (metadata + stats + tabla filtrable); `_flat` normaliza filas. secret_yaml_manager v1.0.11. Tests: +1 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |

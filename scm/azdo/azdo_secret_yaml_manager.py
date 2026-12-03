@@ -83,7 +83,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.13"
+__version__ = "1.0.14"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -317,13 +317,14 @@ def var_value(definition: Dict, name: str) -> str:
     return ""
 
 
-_NAME_SECRET_RX = re.compile(r"PASS|PASSWORD|PWD|TOKEN|API|KEY")
+_NAME_SECRET_RX = re.compile(
+    r"PASS|PASSWORD|PWD|TOKEN|API|KEY|USER")
 
 
 def secret_variables(definition: Dict) -> Dict[str, Dict[str, Any]]:
     """{var_name: {scope, secret, value}} — variables ``isSecret:true``
     MÁS las no-secretas cuyo nombre contiene
-    PASS/PASSWORD/PWD/TOKEN/API/KEY (release + stages).
+    PASS/PASSWORD/PWD/TOKEN/API/KEY/USER (release + stages).
 
     ``value`` viene vacío para las marcadas secret (AzDO las enmascara)
     y con el valor real para las no-secretas matcheadas por nombre."""
@@ -1067,12 +1068,21 @@ def export_results(action: str, rows: List[Dict], org: str,
                "sin export[/]")
         return
     mgr = ExportManager(f"azdo_secret_yaml_{action}", __version__)
+    flat = _flat(rows)
     res = mgr.export_default(
-        _flat(rows), summary=summary or {}, organization=org,
+        flat, summary=summary or {}, organization=org,
         project=project, timezone=DEFAULT_TIMEZONE,
         title=f"Secret.yaml — {action}")
+    res["excel"] = mgr.export_excel(
+        flat, sheet_name=f"secret_yaml_{action}"[:31],
+        summary=summary or {})
     _print(f"[dim]📄 JSON: {res.get('json')}[/]")
     _print(f"[dim]🌐 HTML: {res.get('html')}[/]")
+    if res.get("excel"):
+        _print(f"[dim]📊 Excel: {res['excel']}[/]")
+    else:
+        _print("[yellow]⚠ Excel omitido (falta pandas/openpyxl "
+               "o sin datos)[/]")
 
 
 def _ask(prompt: str, default: str = "") -> str:

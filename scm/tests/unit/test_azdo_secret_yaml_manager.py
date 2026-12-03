@@ -189,11 +189,14 @@ def test_secret_variables_name_match_nonsecret():
         "DB_PWD": {"value": "pwd!"},
         "API_BASE": {"value": "https://api"},
         "KEY_VAULT": {"value": "kv"},
+        "DB_USER": {"value": "usr"},
         "OTHER": {"value": "no"},
         "MARKED": {"isSecret": True}}}
     sv = m.secret_variables(d)
     assert set(sv.keys()) == {"PLAIN_TOKEN", "DB_PWD", "API_BASE",
-                              "KEY_VAULT", "MARKED"}
+                              "KEY_VAULT", "DB_USER", "MARKED"}
+    assert sv["DB_USER"] == {"scope": "release", "secret": False,
+                             "value": "usr"}
     assert sv["PLAIN_TOKEN"] == {"scope": "release", "secret": False,
                                  "value": "tok123"}
     assert sv["MARKED"]["secret"] is True
@@ -408,6 +411,10 @@ def test_export_results_flat_and_call(monkeypatch):
             calls["kw"] = kw
             return {"json": "j.json", "html": "h.html"}
 
+        def export_excel(self, data, sheet_name=None, **kw):
+            calls["excel"] = {"data": data, "sheet": sheet_name}
+            return "e.xlsx"
+
     monkeypatch.setattr(m, "EXPORT_MANAGER_AVAILABLE", True)
     monkeypatch.setattr(m, "ExportManager", FakeMgr)
     m.export_results(
@@ -423,6 +430,9 @@ def test_export_results_flat_and_call(monkeypatch):
     assert calls["kw"]["title"] == "Secret.yaml — report"
     assert calls["kw"]["summary"]["variables_en_yaml"] == "50.0%"
     assert calls["kw"]["project"] == "proj"
+    # Excel por defecto con los mismos datos aplanados
+    assert calls["excel"]["data"] == calls["data"]
+    assert calls["excel"]["sheet"].startswith("secret_yaml_")
 
 
 # ── coverage_report ───────────────────────────────────────────────────

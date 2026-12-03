@@ -976,6 +976,7 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-12-03 | **1.9.110** | **Opción 54 (azdo): patrón `USER` + Excel por defecto** — vars no-secretas con USER en el nombre se seleccionan en todas las sub-opciones; el export ahora emite JSON+HTML+**xlsx** por ejecución. secret_yaml_manager v1.0.14 |
 | 2026-12-03 | **1.9.109** | **Opción 54 (azdo): spinner + barra de progreso en fases largas** — `Progress` Rich (spinner+barra+contador+elapsed) en carga de definiciones, escaneo de archivos y coverage (vía `as_completed`); el resumen "Cobertura por dimensión" ya se imprime al final. secret_yaml_manager v1.0.13 |
 | 2026-12-03 | **1.9.108** | **Opción 54 (azdo): vars no-secretas por nombre + valores reales** — además de `isSecret`, entran vars con `PASS/PASSWORD/PWD/TOKEN/API/KEY` en el nombre con su valor real (plano en `stringData:`, **base64** en `data:`); las secretas siguen con `''`. secret_yaml_manager v1.0.12. Tests: +3 |
 | 2026-12-03 | **1.9.107** | **Opción 54 (azdo): export JSON+HTML por ejecución** — cada opción persiste resultados vía `ExportManager.export_default` → `azdo_secret_yaml_<accion>_<ts>.{json,html}` en `outcome/` con stats y tabla filtrable (patrón de las demás tools). secret_yaml_manager v1.0.11. Tests: +1 |
