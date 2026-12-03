@@ -144,6 +144,37 @@ def test_component_repo_name_by_id_and_prefix():
         "cds-oms-businessunit-address-daily"
 
 
+def test_component_repo_name_definition_name_and_alias():
+    """Export real 2748: Git artifact con definition.name + alias."""
+    d = {"name": "cds-oms-businessunit-address-daily-dag-CD",
+         "artifacts": [
+             {"type": "Git",
+              "alias": "_cds-oms-businessunit-address-daily",
+              "definitionReference":
+                  {"definition":
+                      {"id": "e4efb8ab",
+                       "name": "cds-oms-businessunit-address-daily"}}},
+             {"type": "Build",
+              "alias": "_cds-oms-businessunit-address-daily-dag-CI",
+              "definitionReference":
+                  {"definition":
+                      {"id": "21425",
+                       "name": "cds-oms-businessunit-address"
+                               "-daily-dag-CI"}}}]}
+    props = {"id": "guid-props", "name": "properties"}
+    assert m.component_repo_name(d, props, []) == \
+        "cds-oms-businessunit-address-daily"
+
+
+def test_component_repo_name_alias_fallback():
+    """Solo alias disponible → '_<repo>' → '<repo>'."""
+    d = {"name": "x-CD",
+         "artifacts": [{"type": "Git",
+                        "alias": "_my-comp",
+                        "definitionReference": {}}]}
+    assert m.component_repo_name(d, None, []) == "my-comp"
+
+
 def test_component_repo_name_build_artifact_skipped():
     """Artifact Build con repository no cuenta — solo type Git."""
     d = {"name": "comp-CD",

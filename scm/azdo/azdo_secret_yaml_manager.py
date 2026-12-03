@@ -71,7 +71,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.7"
+__version__ = "1.0.8"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -203,12 +203,18 @@ def component_repo_name(definition: Dict,
         if (art.get("type") or "").lower() != "git":
             continue
         ref = art.get("definitionReference") or {}
+        dref = ref.get("definition") or {}          # <- el repo real
         repo = ref.get("repository") or {}
-        rid = repo.get("id") if isinstance(repo, dict) else repo
-        rname = ((repo.get("name") or "").strip()
-                 if isinstance(repo, dict) else "")
+        rid = (dref.get("id") or
+               (repo.get("id") if isinstance(repo, dict) else repo))
+        rname = (dref.get("name") or "").strip()
+        if not rname and isinstance(repo, dict):
+            rname = (repo.get("name") or "").strip()
         if not rname and rid:
             rname = by_id.get(rid, "")
+        if not rname:
+            # alias '_<repo>' → '<repo>'
+            rname = (art.get("alias") or "").lstrip("_").strip()
         if not rname:
             continue
         if rid and rid == pid:
