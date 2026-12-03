@@ -43,20 +43,77 @@ def test_stringdata_keys_empty():
     assert m.stringdata_keys("no yaml: [") == []
 
 
+# ── split_secret_keys ──────────────────────────────────────────────────
+def test_split_pass_token_goes_to_data():
+    sd, dt = m.split_secret_keys(
+        ["API_KEY", "DB_PASS", "USER_PASSWORD", "AUTH_TOKEN",
+         "REGULAR"])
+    assert set(sd) == {"API_KEY", "REGULAR"}
+    assert set(dt) == {"DB_PASS", "USER_PASSWORD", "AUTH_TOKEN"}
+
+
+def test_split_none_matching():
+    sd, dt = m.split_secret_keys(["A", "B"])
+    assert dt == [] and set(sd) == {"A", "B"}
+
+
+# ── all_secret_keys / var_value ────────────────────────────────────────
+SAMPLE_DATA = """apiVersion: v1
+kind: Secret
+metadata:
+  name: comp
+stringData:
+  API_KEY: "x"
+data:
+  DB_PASS: "eA=="
+"""
+
+
+def test_all_secret_keys_counts_both_sections():
+    assert m.all_secret_keys(SAMPLE_DATA) == {"API_KEY", "DB_PASS"}
+    assert m.all_secret_keys("") == set()
+
+
+def test_var_value_release_and_stage():
+    d = {"variables": {"artifact.namespace": {"value": "ns-rel"}},
+         "environments": [
+             {"name": "QA",
+              "variables": {"artifact.namespace": {"value": "ns-st"},
+                            "otro": {"value": "x"}}}]}
+    assert m.var_value(d, "artifact.namespace") == "ns-rel"
+    d2 = {"variables": {},
+          "environments": [{"name": "QA", "variables":
+                            {"artifact.namespace": {"value": "ns-st"}}}]}
+    assert m.var_value(d2, "artifact.namespace") == "ns-st"
+    assert m.var_value(d2, "no.existe") == ""
+
+
 # ── merge_secret_yaml ─────────────────────────────────────────────────
 def test_merge_new_file():
     text, newk, keep = m.merge_secret_yaml(
-        None, "comp", ["B_KEY", "A_KEY"])
+        None, "comp", ["B_KEY", "A_KEY"], [])
     assert newk == ["A_KEY", "B_KEY"] and keep == []
     assert "stringData:" in text
+    assert "\ndata:" not in text
     import re as _re
     assert _re.search(r"A_KEY:\s*(''|\"\")", text)
     assert "kind: Secret" in text and 'name: comp' in text
 
 
+def test_merge_new_file_with_data_and_namespace():
+    text, newk, keep = m.merge_secret_yaml(
+        None, "comp", ["API_KEY"], ["DB_PASS", "AUTH_TOKEN"],
+        namespace="my-ns")
+    assert set(newk) == {"API_KEY", "DB_PASS", "AUTH_TOKEN"}
+    assert "stringData:" in text and "\ndata:" in text
+    assert "namespace: my-ns" in text
+    data_tail = text.split("\ndata:")[1]
+    assert "DB_PASS" in data_tail and "AUTH_TOKEN" in data_tail
+
+
 def test_merge_no_overwrite_existing():
     text, newk, keep = m.merge_secret_yaml(
-        SAMPLE, "comp", ["EXISTING_KEY", "NEW_KEY"])
+        SAMPLE, "comp", ["EXISTING_KEY", "NEW_KEY"], [])
     assert newk == ["NEW_KEY"]
     assert keep == ["EXISTING_KEY"]
     # valor existente preservado, nueva llave agregada
@@ -65,15 +122,26 @@ def test_merge_no_overwrite_existing():
     assert _re.search(r"NEW_KEY:\s*(''|\"\")", text)
 
 
+def test_merge_existing_data_key_not_duplicated():
+    """Llave ya en data: no se re-agrega a stringData."""
+    text, newk, keep = m.merge_secret_yaml(
+        SAMPLE_DATA, "comp", ["API_KEY", "NEW"], ["DB_PASS",
+                                                 "OTRO_TOKEN"])
+    assert set(newk) == {"NEW", "OTRO_TOKEN"}
+    assert set(keep) == {"API_KEY", "DB_PASS"}
+    import re as _re
+    assert _re.search(r"OTRO_TOKEN", text)
+
+
 def test_merge_all_existing():
     text, newk, keep = m.merge_secret_yaml(
-        SAMPLE, "comp", ["EXISTING_KEY", "OTHER"])
+        SAMPLE, "comp", ["EXISTING_KEY", "OTHER"], [])
     assert newk == [] and set(keep) == {"EXISTING_KEY", "OTHER"}
 
 
 def test_merge_doc_without_stringdata():
     doc = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"
-    text, newk, keep = m.merge_secret_yaml(doc, "comp", ["K1"])
+    text, newk, keep = m.merge_secret_yaml(doc, "comp", ["K1"], [])
     assert newk == ["K1"]
     assert "stringData" in text
 

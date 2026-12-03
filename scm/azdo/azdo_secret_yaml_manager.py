@@ -71,7 +71,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.8"
+__version__ = "1.0.9"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -233,6 +233,18 @@ def component_repo_name(definition: Dict,
     return ""
 
 
+def var_value(definition: Dict, name: str) -> str:
+    """Valor de una variable no secreta del CD (release → stages)."""
+    v = (definition.get("variables") or {}).get(name)
+    if v and v.get("value"):
+        return str(v["value"])
+    for env in definition.get("environments", []) or []:
+        v = (env.get("variables") or {}).get(name)
+        if v and v.get("value"):
+            return str(v["value"])
+    return ""
+
+
 def secret_variables(definition: Dict) -> Dict[str, str]:
     """{var_name: origen} para variables con isSecret — release-level +
     scope de cada stage (environments[].variables)."""
@@ -319,24 +331,33 @@ def push_file(org: str, project: str, repo_id: str, branch: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 # YAML secret.yaml (stringData) — sin yaml lib para merge seguro
 # ═══════════════════════════════════════════════════════════════════════════════
-def stringdata_keys(text: str) -> List[str]:
-    """Llaves presentes bajo ``stringData:`` en un yaml de secretos."""
+_SECRET_DATA_RX = re.compile(r"PASS|PASSWORD|TOKEN")
+
+
+def split_secret_keys(keys: List[str]) -> Tuple[List[str], List[str]]:
+    """(stringData keys, data keys) — PASS/PASSWORD/TOKEN van a data:."""
+    data = [k for k in keys if _SECRET_DATA_RX.search(k)]
+    sd = [k for k in keys if not _SECRET_DATA_RX.search(k)]
+    return sd, data
+
+
+def section_keys(text: str, section: str) -> List[str]:
+    """Llaves presentes bajo ``<section>:`` (stringData/data) del yaml."""
     if not text:
         return []
     if yaml:
         try:
             doc = yaml.safe_load(text) or {}
-            sd = doc.get("stringData") or {}
+            sd = doc.get(section) or {}
             return [str(k) for k in sd.keys()]
         except Exception:
             pass
-    # fallback línea: llaves a 2+ espacios dentro del bloque stringData
-    keys, in_sd = [], False
+    keys, in_sec = [], False
     for ln in text.splitlines():
-        if re.match(r"^stringData:\s*$", ln):
-            in_sd = True
+        if re.match(rf"^{re.escape(section)}:\s*$", ln):
+            in_sec = True
             continue
-        if in_sd:
+        if in_sec:
             if ln.strip() and not ln.startswith((" ", "\t")):
                 break
             m = re.match(r"^\s+([A-Za-z0-9_\-.\[\]]+)\s*:", ln)
@@ -345,25 +366,33 @@ def stringdata_keys(text: str) -> List[str]:
     return keys
 
 
-def stringdata_filled_keys(text: str) -> List[str]:
-    """Llaves de stringData con valor NO vacío (secretos ya
-    diligenciados)."""
+def stringdata_keys(text: str) -> List[str]:
+    return section_keys(text, "stringData")
+
+
+def all_secret_keys(text: str) -> set:
+    """Llaves en stringData + data."""
+    return set(section_keys(text, "stringData")) | \
+        set(section_keys(text, "data"))
+
+
+def _filled_in(text: str, section: str) -> List[str]:
     if not text:
         return []
     if yaml:
         try:
             doc = yaml.safe_load(text) or {}
-            sd = doc.get("stringData") or {}
+            sd = doc.get(section) or {}
             return [str(k) for k, v in sd.items()
                     if v not in (None, "", "''", '""')]
         except Exception:
             pass
-    keys, in_sd = [], False
+    keys, in_sec = [], False
     for ln in text.splitlines():
-        if re.match(r"^stringData:\s*$", ln):
-            in_sd = True
+        if re.match(rf"^{re.escape(section)}:\s*$", ln):
+            in_sec = True
             continue
-        if in_sd:
+        if in_sec:
             if ln.strip() and not ln.startswith((" ", "\t")):
                 break
             m = re.match(r"^\s+([A-Za-z0-9_\-.]+)\s*:\s*(.*)$", ln)
@@ -373,15 +402,28 @@ def stringdata_filled_keys(text: str) -> List[str]:
     return keys
 
 
+def stringdata_filled_keys(text: str) -> List[str]:
+    """Llaves con valor NO vacío en stringData + data."""
+    return list(set(_filled_in(text, "stringData"))
+                | set(_filled_in(text, "data")))
+
+
 def merge_secret_yaml(existing: Optional[str], name: str,
-                      keys: List[str]) -> Tuple[str, List[str], List[str]]:
-    """Fusiona llaves nuevas sin sobreescribir existentes.
+                      sd_keys: List[str], data_keys: List[str],
+                      namespace: str = ""
+                      ) -> Tuple[str, List[str], List[str]]:
+    """Fusiona llaves nuevas sin sobreescribir existentes, en
+    stringData y data según corresponda.
 
     Retorna (yaml_final, keys_nuevas, keys_ya_existentes)."""
-    keys = sorted(set(keys))
-    old_keys = set(stringdata_keys(existing or ""))
-    new_keys = [k for k in keys if k not in old_keys]
-    keep_keys = [k for k in keys if k in old_keys]
+    sd_keys = sorted(set(sd_keys))
+    data_keys = sorted(set(data_keys))
+    keys = sd_keys + data_keys
+    old = all_secret_keys(existing or "")
+    new_sd = [k for k in sd_keys if k not in old]
+    new_dt = [k for k in data_keys if k not in old]
+    new_keys = new_sd + new_dt
+    keep_keys = [k for k in keys if k in old]
 
     if existing:
         try:
@@ -391,40 +433,73 @@ def merge_secret_yaml(existing: Optional[str], name: str,
         if isinstance(doc, dict):
             doc.setdefault("apiVersion", "v1")
             doc.setdefault("kind", "Secret")
-            doc.setdefault("metadata", {"name": name})
+            meta = doc.setdefault("metadata", {})
+            meta.setdefault("name", name)
+            if namespace:
+                meta["namespace"] = namespace
             sd = doc.get("stringData")
             if not isinstance(sd, dict):
                 sd = {}
-            for k in new_keys:
+            for k in new_sd:
                 sd[k] = ""
-            doc["stringData"] = sd
+            if new_sd or sd:
+                doc["stringData"] = sd
+            dt = doc.get("data")
+            if not isinstance(dt, dict):
+                dt = {}
+            for k in new_dt:
+                dt[k] = ""
+            if new_dt or dt:
+                doc["data"] = dt
             return (yaml.safe_dump(doc, sort_keys=False,
                                    allow_unicode=True),
                     new_keys, keep_keys)
-        # no parseable → insertar llaves nuevas bajo stringData por línea
-        add = "".join(f'  {k}: ""\n' for k in new_keys)
+        # no parseable → insertar líneas en cada sección
+        add_sd = "".join(f'  {k}: ""\n' for k in new_sd)
+        add_dt = "".join(f'  {k}: ""\n' for k in new_dt)
         lines = existing.splitlines(keepends=True)
         for i, ln in enumerate(lines):
-            if re.match(r"^stringData:\s*$", ln.rstrip()):
-                lines.insert(i + 1, add)
-                return ("".join(lines), new_keys, keep_keys)
-        return (existing.rstrip("\n") + "\nstringData:\n" + add,
+            if add_sd and re.match(r"^stringData:\s*$", ln.rstrip()):
+                lines.insert(i + 1, add_sd)
+                add_sd = ""
+            elif add_dt and re.match(r"^data:\s*$", ln.rstrip()):
+                lines.insert(i + 1, add_dt)
+                add_dt = ""
+        tail = ""
+        if add_sd:
+            tail += "\nstringData:\n" + add_sd
+        if add_dt:
+            tail += "\ndata:\n" + add_dt
+        return ("".join(lines).rstrip("\n") + tail + "\n",
                 new_keys, keep_keys)
 
     # archivo nuevo
-    doc = {
+    meta: Dict[str, str] = {"name": name}
+    if namespace:
+        meta["namespace"] = namespace
+    doc: Dict[str, Any] = {
         "apiVersion": "v1",
         "kind": "Secret",
-        "metadata": {"name": name},
+        "metadata": meta,
         "type": "Opaque",
-        "stringData": {k: "" for k in keys},
     }
+    if sd_keys:
+        doc["stringData"] = {k: "" for k in sd_keys}
+    if data_keys:
+        doc["data"] = {k: "" for k in data_keys}
     if yaml:
         text = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
     else:
-        sd = "".join(f'  {k}: ""\n' for k in keys)
         text = (f"apiVersion: v1\nkind: Secret\nmetadata:\n"
-                f"  name: {name}\ntype: Opaque\nstringData:\n{sd}")
+                f"  name: {name}\n"
+                + (f"  namespace: {namespace}\n" if namespace else "")
+                + "type: Opaque\n")
+        if sd_keys:
+            text += "stringData:\n" + "".join(
+                f'  {k}: ""\n' for k in sd_keys)
+        if data_keys:
+            text += "data:\n" + "".join(
+                f'  {k}: ""\n' for k in data_keys)
     return text, new_keys, keep_keys
 
 
@@ -576,10 +651,12 @@ def load_contexts(org: str, project: str, headers: Dict, ids: List[int],
             continue
         svars = secret_variables(definition)
         hits = tasks_read_secret_yaml(definition)
+        ns = var_value(definition, "artifact.namespace")
         ctxs.append({"def_id": did,
                      "name": definition.get("name", str(did)),
                      "component": comp, "secret_vars": svars,
-                     "task_hits": hits, "files": {}})
+                     "task_hits": hits, "files": {},
+                     "namespace": ns})
     return ctxs
 
 
@@ -604,8 +681,10 @@ def scan_files(org: str, project: str, headers: Dict, ctxs: List[Dict],
                                        path, br, headers, debug)
                 info["exists"] = cur is not None
                 info["content"] = cur
+                sd, dt = split_secret_keys(svars)
                 text, newk, keep = merge_secret_yaml(
-                    cur, comp, svars)
+                    cur, comp, sd, dt,
+                    ctx.get("namespace", ""))
                 info["final_text"] = text
                 info["new_keys"] = newk
                 info["keep_keys"] = keep
@@ -660,7 +739,7 @@ def validate_vars(org: str, project: str, headers: Dict,
         for br in branches:
             cur = get_file_content(org, project, props_repo_id, path,
                                    br, headers, debug)
-            keys = set(stringdata_keys(cur or ""))
+            keys = all_secret_keys(cur or "")
             for vn in sorted(ctx["secret_vars"].keys()):
                 rows.append({"def_id": ctx["def_id"],
                              "name": ctx["name"], "branch": br,
@@ -689,7 +768,7 @@ def coverage_report(org: str, project: str, headers: Dict,
         for br in branches:
             cur = get_file_content(org, project, props_repo_id, path,
                                    br, headers, debug)
-            keys = set(stringdata_keys(cur or ""))
+            keys = all_secret_keys(cur or "")
             filled = set(stringdata_filled_keys(cur or ""))
             present = [v for v in svars if v in keys]
             withval = [v for v in svars if v in filled]
@@ -793,6 +872,9 @@ def get_args() -> argparse.Namespace:
     p.add_argument("--branches", default="develop,QA",
                    help="Ramas destino de properties")
     p.add_argument("--properties-repo", default=PROPERTIES_REPO_HINT)
+    p.add_argument("--namespace", default="",
+                   help="metadata.namespace si el CD no trae la "
+                        "variable artifact.namespace")
     p.add_argument("--yes", action="store_true",
                    help="Aplicar sin pedir confirmación (create)")
     p.add_argument("--debug", action="store_true")
@@ -875,6 +957,15 @@ def main() -> int:
         outdir = get_output_dir("outcome")
 
         if action == "create":
+            for ctx in ctxs:
+                if not ctx.get("namespace"):
+                    ctx["namespace"] = args.namespace or _ask(
+                        f"Namespace para '{ctx['component']}' "
+                        "(el CD no tiene variable "
+                        "artifact.namespace)")
+                    if not ctx["namespace"]:
+                        _print("[yellow]⚠ sin namespace — "
+                               "metadata quedará sin él[/]")
             scan_files(org, project, headers, ctxs, props_repo["id"],
                        branches, args.debug)
             rows = plan_rows(ctxs, branches)
