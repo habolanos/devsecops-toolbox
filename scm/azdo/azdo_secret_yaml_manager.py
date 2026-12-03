@@ -30,6 +30,7 @@ import json
 import re
 import sys
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import quote
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -70,7 +71,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -82,6 +83,22 @@ DEFAULT_BRANCHES = ["develop", "qa", "master"]
 # ═══════════════════════════════════════════════════════════════════════════════
 # HTTP HELPERS
 # ═══════════════════════════════════════════════════════════════════════════════
+def load_config() -> Dict[str, str]:
+    """config.json (scm/) → azdo.pat / organization_url / project."""
+    cfg_file = Path(__file__).parent.parent / "config.json"
+    if cfg_file.exists():
+        try:
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            az = cfg.get("azdo", {})
+            org_url = az.get("organization_url", "")
+            return {"pat": az.get("pat", ""),
+                    "org": org_url,
+                    "project": az.get("project", "")}
+        except Exception:
+            pass
+    return {}
+
+
 def make_headers(pat: str) -> Dict[str, str]:
     tok = base64.b64encode(f":{pat}".encode()).decode()
     return {"Authorization": f"Basic {tok}",
@@ -709,10 +726,13 @@ def print_coverage(rows: List[Dict], summary: Dict[str, float],
 def get_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
         description="Secret.yaml Manager — menú interactivo AzDO")
-    p.add_argument("--pat", required=True)
-    p.add_argument("--org", "-g", default=DEFAULT_ORG_URL)
-    p.add_argument("--project", "-p", default=None,
-                   help="Proyecto (si se omite se pregunta en el menú)")
+    p.add_argument("--pat", default="",
+                   help="PAT (o azdo.pat en config.json)")
+    p.add_argument("--org", "-g", default="",
+                   help="Org URL (o azdo.organization_url en config.json)")
+    p.add_argument("--project", "-p", default="",
+                   help="Proyecto (o azdo.project en config.json / "
+                        "se pregunta en el menú)")
     p.add_argument("--action", choices=["create", "validate-vars",
                                         "validate-tasks", "report",
                                         "menu"],
@@ -739,13 +759,18 @@ def main() -> int:
         print("❌ Falta 'requests' (pip install requests)")
         return 2
     args = get_args()
-    org = args.org.rstrip("/")
-    headers = make_headers(args.pat)
+    cfg = load_config()
+    pat = args.pat or cfg.get("pat", "")
+    if not pat:
+        print("❌ Falta PAT: --pat o azdo.pat en config.json")
+        return 2
+    org = (args.org or cfg.get("org") or DEFAULT_ORG_URL).rstrip("/")
+    headers = make_headers(pat)
 
     _print("[bold cyan]🔐 Secret.yaml Manager — AzDO CD[/] "
            f"[dim]v{__version__}[/]")
 
-    project = args.project or _ask(
+    project = args.project or cfg.get("project") or _ask(
         "Proyecto AzDO donde buscar los definitionId", DEFAULT_PROJECT)
     _print(f"[dim]Org:[/] {org}  [dim]Proyecto:[/] {project}")
 
