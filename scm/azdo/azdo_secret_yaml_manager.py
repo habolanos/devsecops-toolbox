@@ -70,7 +70,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -94,15 +94,28 @@ def vsrm(org_url: str) -> str:
     return org_url.replace("dev.azure.com", "vsrm.dev.azure.com")
 
 
+LAST_ERROR = [""]
+
+
 def api_get(url: str, headers: Dict, params: Dict = None,
             debug: bool = False) -> Optional[Any]:
+    LAST_ERROR[0] = ""
     try:
         r = requests.get(url, headers=headers, params=params, timeout=30)
         if r.status_code == 404:
+            LAST_ERROR[0] = "404 not found"
             return None
+        if r.status_code >= 400:
+            LAST_ERROR[0] = f"HTTP {r.status_code}"
+            print(f"  ⚠  HTTP {r.status_code} "
+                  f"({url.split('/_apis')[0].split('/')[-1] if '/_apis' in url else url})")
+            if debug:
+                print(f"[DEBUG] URL: {url}")
+                print(f"[DEBUG] Body: {r.text[:400]}")
         r.raise_for_status()
         return r.json()
     except Exception as e:
+        LAST_ERROR[0] = str(e)
         if debug:
             print(f"[DEBUG] GET {url}: {e}")
         return None
@@ -488,7 +501,9 @@ def load_contexts(org: str, project: str, headers: Dict, ids: List[int],
         definition = get_release_definition(org, project, did,
                                             headers, debug)
         if not definition:
-            _print(f"[red]  ✘ definitionId {did}: no encontrado[/]")
+            _print(f"[red]  ✘ definitionId {did}: no encontrado "
+                   f"({LAST_ERROR[0] or 'sin detalle'}) — "
+                   f"¿es un release/CD, no CI?[/]")
             continue
         comp = component_repo_name(definition, props_repo)
         svars = secret_variables(definition)
