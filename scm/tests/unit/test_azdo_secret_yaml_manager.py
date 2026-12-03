@@ -341,6 +341,37 @@ def test_validate_vars_row_has_component(monkeypatch):
     assert rows[1]["present"] is False    # B falta
 
 
+# ── export_results (patrón ExportManager → JSON+HTML en outcome/) ──────
+def test_export_results_flat_and_call(monkeypatch):
+    calls = {}
+
+    class FakeMgr:
+        def __init__(self, name, ver):
+            calls["name"] = name
+            calls["ver"] = ver
+
+        def export_default(self, data, **kw):
+            calls["data"] = data
+            calls["kw"] = kw
+            return {"json": "j.json", "html": "h.html"}
+
+    monkeypatch.setattr(m, "EXPORT_MANAGER_AVAILABLE", True)
+    monkeypatch.setattr(m, "ExportManager", FakeMgr)
+    m.export_results(
+        "report",
+        [{"def_id": 1, "component": "repo", "missing": ["A", "B"],
+          "files": {"develop": {}}, "secret_vars": {"A": "r"},
+          "branch": "develop"}],
+        "org", "proj", {"variables_en_yaml": "50.0%"})
+    assert calls["name"] == "azdo_secret_yaml_report"
+    # _flat: listas → csv, dicts internos fuera
+    assert calls["data"] == [{"def_id": 1, "component": "repo",
+                              "missing": "A, B", "branch": "develop"}]
+    assert calls["kw"]["title"] == "Secret.yaml — report"
+    assert calls["kw"]["summary"]["variables_en_yaml"] == "50.0%"
+    assert calls["kw"]["project"] == "proj"
+
+
 # ── coverage_report ───────────────────────────────────────────────────
 def test_coverage_report(monkeypatch):
     calls = {}

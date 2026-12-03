@@ -53,6 +53,13 @@ except ImportError:
         return p
 
 try:
+    from export_manager import ExportManager
+    EXPORT_MANAGER_AVAILABLE = True
+except ImportError:
+    ExportManager = None
+    EXPORT_MANAGER_AVAILABLE = False
+
+try:
     import requests
 except ImportError:
     requests = None
@@ -73,13 +80,14 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.10"
+__version__ = "1.0.11"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
 PROPERTIES_REPO_HINT = "properties"
 SECRET_FILE = "secret.yaml"
 DEFAULT_BRANCHES = ["develop", "QA"]
+DEFAULT_TIMEZONE = "America/Mazatlan"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -947,6 +955,33 @@ def get_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def _flat(rows: List[Dict]) -> List[Dict]:
+    """Filas listas para export: sin dicts internos; listas → csv."""
+    skip = {"files", "task_hits", "secret_vars"}
+    return [{k: (", ".join(str(x) for x in v)
+                 if isinstance(v, list) else v)
+             for k, v in r.items() if k not in skip}
+            for r in rows]
+
+
+def export_results(action: str, rows: List[Dict], org: str,
+                   project: str,
+                   summary: Optional[Dict] = None) -> None:
+    """JSON + HTML a outcome/ vía ExportManager (patrón de las demás
+    opciones del toolbox)."""
+    if not EXPORT_MANAGER_AVAILABLE:
+        _print("[yellow]⚠ export_manager no disponible — "
+               "sin export[/]")
+        return
+    mgr = ExportManager(f"azdo_secret_yaml_{action}", __version__)
+    res = mgr.export_default(
+        _flat(rows), summary=summary or {}, organization=org,
+        project=project, timezone=DEFAULT_TIMEZONE,
+        title=f"Secret.yaml — {action}")
+    _print(f"[dim]📄 JSON: {res.get('json')}[/]")
+    _print(f"[dim]🌐 HTML: {res.get('html')}[/]")
+
+
 def _ask(prompt: str, default: str = "") -> str:
     val = input(f"{prompt}"
                 + (f" [{default}]" if default else "") + ": ").strip()
@@ -1060,6 +1095,7 @@ def main() -> int:
                        f" → {r['status']}"
                        + (f" (backup: {r['backup']})"
                           if r.get("backup") else ""))
+            export_results("create", res, org, project)
         elif action == "validate-vars":
             rows = validate_vars(org, project, headers, ctxs,
                                  props_repo["id"], branches,
@@ -1068,13 +1104,36 @@ def main() -> int:
             nmiss = sum(1 for r in rows if not r["present"])
             _print(f"\n[{'red' if nmiss else 'green'}]"
                    f"{nmiss} variable(s) faltante(s)[/]")
+            export_results("validate-vars", rows, org, project,
+                           {"faltantes": nmiss})
         elif action == "validate-tasks":
             print_task_hits(ctxs)
+            trows = []
+            for c in ctxs:
+                if not c["task_hits"]:
+                    trows.append({"def_id": c["def_id"],
+                                  "name": c["name"],
+                                  "component": c["component"],
+                                  "stage": "", "task": "",
+                                  "lee_secret_yaml": "NO"})
+                for h in c["task_hits"]:
+                    trows.append({"def_id": c["def_id"],
+                                  "name": c["name"],
+                                  "component": c["component"],
+                                  "stage": h["stage"],
+                                  "task": h["task"],
+                                  "lee_secret_yaml":
+                                      "SI" if h["enabled"]
+                                      else "SI (deshabilitada)"})
+            export_results("validate-tasks", trows, org, project)
         elif action == "report":
             rows, summary = coverage_report(
                 org, project, headers, ctxs, props_repo["id"],
                 branches, args.debug)
             print_coverage(rows, summary, branches)
+            export_results(
+                "report", rows, org, project,
+                {k: f"{v:.1f}%" for k, v in summary.items()})
 
         # en modo menú vuelve al ciclo; en modo CLI sale
         if args.action != "menu":

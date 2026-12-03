@@ -1776,7 +1776,13 @@ data:                              # vars con PASS / PASSWORD / TOKEN
 | `--namespace` | — | — | `metadata.namespace` si el CD no trae `artifact.namespace` |
 | `--yes` | — | `false` | Aplicar sin confirmación |
 
-Permisos PAT: `Code (Read & Write)` + `Release (Read)`. Tests: `scm/tests/unit/test_azdo_secret_yaml_manager.py` (30).
+#### Export
+
+Cada ejecución guarda JSON + HTML en `outcome/` vía `ExportManager`
+(mismo patrón que las demás opciones): `azdo_secret_yaml_<accion>_<ts>.{json,html}`
+con metadata, stats y tabla filtrable.
+
+Permisos PAT: `Code (Read & Write)` + `Release (Read)`. Tests: `scm/tests/unit/test_azdo_secret_yaml_manager.py` (31).
 
 ---
 
@@ -1868,6 +1874,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-03 | 1.9.107 | **Opción 54: export JSON+HTML por ejecución** — `ExportManager.export_default` tras cada acción → `azdo_secret_yaml_<accion>_<ts>.{json,html}` en `outcome/` (metadata + stats + tabla filtrable); `_flat` normaliza filas. secret_yaml_manager v1.0.11. Tests: +1 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.106 | **Opción 54: columna REPOSITORIO + reporte full-project** — REPOSITORIO (repo Git del artifact) en plan/validación/tasks/cobertura; opción 4 lista todos los pipelines CD sin pedir ids (`x-ms-continuationtoken`); `load_contexts`/`coverage_report` paralelos (8 workers, >4 defs) y omisiones colapsadas a conteo (`quiet`). secret_yaml_manager v1.0.10. Tests: +2 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.105 | **Opción 54: `metadata.namespace` + `data:` en secret.yaml** — `namespace` desde la variable `artifact.namespace` del CD (prompt/`--namespace` si falta); vars con `PASS`/`PASSWORD`/`TOKEN` van a `data:` y el resto a `stringData:`; merge sin overwrite en ambas secciones; validación/cobertura cuentan ambas. Fix: repo Git del artifact desde `definitionReference.definition.name` (export real 2748) + fallback `alias`. secret_yaml_manager v1.0.9. Tests: +8 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-02 | 1.9.104 | **Opción 53: PR Abandoner + mejoras opción 1b** — nueva tool `azdo_pr_abandoner.py`: abandona Pull Requests por IDs csv (`--pr-ids`) con `PATCH status=abandoned` por repo resuelto vía GET cross-repo `pullrequests/{id}` (AzDO no permite eliminar PRs; un abandonado puede reactivarse). Skipea `completed`/`abandoned`, reporta IDs inexistentes; `--dry-run`, `--yes`, export JSON/HTML. Verificado en vivo (abandon→reactivate sobre PR real). **Opción 1b (PR Pipeline Analyzer)**: `--branches` default `all`, nueva columna **Días** (antigüedad desde `creationDate`, tablas Rich y plano) y orden descendente por días. **Fix crítico**: `_get_release_definitions_paginated` usaba `$top`/`$skip` pero el endpoint VSRM ignora `$skip` → bucle infinito re-descargando la página 1; reescrito con `x-ms-continuationtoken` + `$expand=environments` (patrón del PR Master Checker) → escaneo full-project (101 PRs, 2776 repos) en **19.1s** vs >300s. Launcher: prompts del abandoner anidados bajo `--pr-ids` para no duplicar prompts en otras tools con `--dry-run`/`--yes`. azdo_pr_pipeline_analyzer v1.8.34, azdo_pr_abandoner v1.0.0, tools v1.8.55. Tests: +11 | `scm/azdo/azdo_pr_abandoner.py`, `scm/azdo/azdo_pr_pipeline_analyzer.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_pr_abandoner.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
