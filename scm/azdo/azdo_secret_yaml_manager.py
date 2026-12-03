@@ -71,7 +71,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.3"
+__version__ = "1.0.4"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -187,21 +187,43 @@ def find_properties_repo(repos: List[Dict],
 
 
 def component_repo_name(definition: Dict,
-                        props_repo: Optional[Dict]) -> str:
+                        props_repo: Optional[Dict],
+                        repos: Optional[List[Dict]] = None) -> str:
     """Nombre del repo Git del componente = folder dentro de properties.
 
-    Busca el artifact de tipo Git que NO sea el repo de properties;
-    fallback al nombre de la definición."""
+    Resuelve artifacts[].definitionReference.repository (id o name,
+    resolviendo el id contra la lista de repos), excluye el repo
+    properties y prefiere el candidato que sea prefijo del nombre de
+    la definición (la def suele llamarse <componente>-…-CD).
+    Fallback: nombre de la def sin sufijo -CD."""
     pname = ((props_repo or {}).get("name") or "").lower()
+    pid = (props_repo or {}).get("id", "")
+    by_id = {r.get("id"): (r.get("name") or "")
+             for r in (repos or [])}
+    candidates: List[str] = []
     for art in definition.get("artifacts", []) or []:
         ref = art.get("definitionReference") or {}
         repo = ref.get("repository") or {}
-        rname = (repo.get("name") or "").strip()
-        atype = (art.get("type") or "").lower()
-        if rname and "git" in atype and rname.lower() != pname \
-                and "properties" not in rname.lower():
-            return rname
-    # fallback: el nombre de la def suele terminar en -CD
+        rid = repo.get("id") if isinstance(repo, dict) else repo
+        rname = ((repo.get("name") or "").strip()
+                 if isinstance(repo, dict) else "")
+        if not rname and rid:
+            rname = by_id.get(rid, "")
+        if not rname:
+            continue
+        if rid and rid == pid:
+            continue
+        if "properties" in rname.lower():
+            continue
+        candidates.append(rname)
+    if candidates:
+        dnorm = re.sub(r"[-_\s]", "",
+                       (definition.get("name") or "").lower())
+        for c in candidates:
+            cnorm = re.sub(r"[-_\s]", "", c.lower())
+            if cnorm and cnorm in dnorm:
+                return c
+        return candidates[0]
     name = (definition.get("name") or "").strip()
     return re.sub(r"[-_\s]+CD$", "", name, flags=re.I) or name
 
@@ -511,7 +533,9 @@ def print_task_hits(ctx_list: List[Dict]) -> None:
 # NÚCLEO
 # ═══════════════════════════════════════════════════════════════════════════════
 def load_contexts(org: str, project: str, headers: Dict, ids: List[int],
-                  props_repo: Optional[Dict], debug: bool) -> List[Dict]:
+                  props_repo: Optional[Dict],
+                  repos: Optional[List[Dict]] = None,
+                  debug: bool = False) -> List[Dict]:
     """Por cada defId: definition + secret vars + componente."""
     ctxs = []
     for did in ids:
@@ -522,7 +546,7 @@ def load_contexts(org: str, project: str, headers: Dict, ids: List[int],
                    f"({LAST_ERROR[0] or 'sin detalle'}) — "
                    f"¿es un release/CD, no CI?[/]")
             continue
-        comp = component_repo_name(definition, props_repo)
+        comp = component_repo_name(definition, props_repo, repos)
         svars = secret_variables(definition)
         hits = tasks_read_secret_yaml(definition)
         ctxs.append({"def_id": did,
@@ -814,7 +838,7 @@ def main() -> int:
         _print(f"[dim]Repo properties:[/] {props_repo.get('name')}")
 
         ctxs = load_contexts(org, project, headers, ids, props_repo,
-                             args.debug)
+                             repos, args.debug)
         if not ctxs:
             _print("[red]Ningún definitionId resolvió[/]")
             action = "menu"
