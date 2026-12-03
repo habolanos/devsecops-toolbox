@@ -1730,8 +1730,10 @@ secretas del pipeline CD.
 
 1. **Crear/actualizar** `/{componente}/secret.yaml` en las ramas
    `develop`/`QA`/`master` — recolecta las variables `isSecret:true` del CD
-   (scope release + stage), muestra preview y pide confirmación; backup del
-   archivo previo en `outcome/secret_yaml_backup_*.yaml`.
+   (scope release + stage) **más las no-secretas cuyo nombre contiene
+   `PASS`/`PASSWORD`/`PWD`/`TOKEN`/`API`/`KEY`**, muestra preview y pide
+   confirmación; backup del archivo previo en
+   `outcome/secret_yaml_backup_*.yaml`.
 2. **Validar variables** — matriz variable × rama (OK/FALTA).
 3. **Validar tasks** — detecta si alguna task del CD ya lee `secret.ya?ml`.
 4. **Reporte de cobertura** — **lista automáticamente todos los pipelines
@@ -1760,8 +1762,10 @@ data:                              # vars con PASS / PASSWORD / TOKEN
   (`definitionReference.definition.name` → `repository.name` → `definition.id`
   vía lista de repos → `alias` sin `_`); el repo de properties se excluye.
 - **Nunca** sobreescribe llaves existentes (en `stringData` ni en `data:`).
-- AzDO no expone valores de variables secretas → todas se crean vacías (`''`)
-  para diligenciar manualmente.
+- AzDO no expone valores de variables secretas → esas llaves se crean
+  vacías (`''`) para diligenciar manualmente. Las vars **no-secretas**
+  matcheadas por nombre traen su **valor real**: plano en `stringData:` y
+  **base64** en `data:` (requisito de K8s).
 
 #### Argumentos
 
@@ -1782,7 +1786,7 @@ Cada ejecución guarda JSON + HTML en `outcome/` vía `ExportManager`
 (mismo patrón que las demás opciones): `azdo_secret_yaml_<accion>_<ts>.{json,html}`
 con metadata, stats y tabla filtrable.
 
-Permisos PAT: `Code (Read & Write)` + `Release (Read)`. Tests: `scm/tests/unit/test_azdo_secret_yaml_manager.py` (31).
+Permisos PAT: `Code (Read & Write)` + `Release (Read)`. Tests: `scm/tests/unit/test_azdo_secret_yaml_manager.py` (34).
 
 ---
 
@@ -1874,6 +1878,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-03 | 1.9.108 | **Opción 54: vars no-secretas por nombre + valores reales** — selección amplia a `PASS/PASSWORD/PWD/TOKEN/API/KEY` en el nombre (release+stage) con valor real (plano en `stringData:`, base64 en `data:`); `secret_variables` → `{scope,secret,value}`; primer scope gana salvo upgrade a secreta. secret_yaml_manager v1.0.12. Tests: +3 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.107 | **Opción 54: export JSON+HTML por ejecución** — `ExportManager.export_default` tras cada acción → `azdo_secret_yaml_<accion>_<ts>.{json,html}` en `outcome/` (metadata + stats + tabla filtrable); `_flat` normaliza filas. secret_yaml_manager v1.0.11. Tests: +1 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.106 | **Opción 54: columna REPOSITORIO + reporte full-project** — REPOSITORIO (repo Git del artifact) en plan/validación/tasks/cobertura; opción 4 lista todos los pipelines CD sin pedir ids (`x-ms-continuationtoken`); `load_contexts`/`coverage_report` paralelos (8 workers, >4 defs) y omisiones colapsadas a conteo (`quiet`). secret_yaml_manager v1.0.10. Tests: +2 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.105 | **Opción 54: `metadata.namespace` + `data:` en secret.yaml** — `namespace` desde la variable `artifact.namespace` del CD (prompt/`--namespace` si falta); vars con `PASS`/`PASSWORD`/`TOKEN` van a `data:` y el resto a `stringData:`; merge sin overwrite en ambas secciones; validación/cobertura cuentan ambas. Fix: repo Git del artifact desde `definitionReference.definition.name` (export real 2748) + fallback `alias`. secret_yaml_manager v1.0.9. Tests: +8 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |

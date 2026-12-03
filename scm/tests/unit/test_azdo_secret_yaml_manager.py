@@ -172,9 +172,62 @@ DEF = {
 
 def test_secret_variables_scopes():
     sv = m.secret_variables(DEF)
+    # DB_PASS isSecret (release), API_KEY isSecret (stage) y
+    # NORMAL no entra — PLAIN tampoco.
     assert set(sv.keys()) == {"DB_PASS", "API_KEY"}
-    assert sv["DB_PASS"] == "release"
-    assert sv["API_KEY"] == "stage:Production"
+    assert sv["DB_PASS"]["scope"] == "release"
+    assert sv["DB_PASS"]["secret"] is True
+    assert sv["DB_PASS"]["value"] == ""
+    assert sv["API_KEY"]["scope"] == "stage:Production"
+
+
+def test_secret_variables_name_match_nonsecret():
+    """Vars NO-secretas con PASS/PWD/TOKEN/API/KEY en el nombre se
+    incluyen con su valor real; el resto se ignora."""
+    d = {"variables": {
+        "PLAIN_TOKEN": {"value": "tok123"},
+        "DB_PWD": {"value": "pwd!"},
+        "API_BASE": {"value": "https://api"},
+        "KEY_VAULT": {"value": "kv"},
+        "OTHER": {"value": "no"},
+        "MARKED": {"isSecret": True}}}
+    sv = m.secret_variables(d)
+    assert set(sv.keys()) == {"PLAIN_TOKEN", "DB_PWD", "API_BASE",
+                              "KEY_VAULT", "MARKED"}
+    assert sv["PLAIN_TOKEN"] == {"scope": "release", "secret": False,
+                                 "value": "tok123"}
+    assert sv["MARKED"]["secret"] is True
+    assert sv["MARKED"]["value"] == ""
+
+
+def test_secret_variables_stage_overrides_value():
+    """Var en stage con valor distinto: primer scope gana salvo
+    upgrade a secreta."""
+    d = {"variables": {"TK_TOKEN": {"value": "release-val"}},
+         "environments": [{"name": "QA", "variables":
+                           {"TK_TOKEN": {"value": "stage-val"}}}]}
+    sv = m.secret_variables(d)
+    assert sv["TK_TOKEN"]["scope"] == "release"
+    assert sv["TK_TOKEN"]["value"] == "release-val"
+    # upgrade: misma var marcada secreta en stage → se queda secreta
+    d2 = {"variables": {"TK_TOKEN": {"value": "release-val"}},
+          "environments": [{"name": "QA", "variables":
+                            {"TK_TOKEN": {"isSecret": True}}}]}
+    sv2 = m.secret_variables(d2)
+    assert sv2["TK_TOKEN"]["secret"] is True
+    assert sv2["TK_TOKEN"]["value"] == ""
+
+
+def test_merge_nonsecret_values_and_b64_data():
+    """Valores reales: plano en stringData, base64 en data:."""
+    import base64 as _b64
+    text, newk, keep = m.merge_secret_yaml(
+        None, "comp", ["API_KEY"], ["DB_PASS"],
+        values={"API_KEY": "key-plain", "DB_PASS": "sup3r"})
+    assert 'API_KEY: key-plain' in text
+    enc = _b64.b64encode(b"sup3r").decode()
+    data_tail = text.split("\ndata:")[1]
+    assert f"DB_PASS: {enc}" in data_tail
 
 
 def test_component_repo_name_skips_properties():

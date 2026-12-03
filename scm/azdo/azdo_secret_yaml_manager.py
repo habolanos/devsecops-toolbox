@@ -8,8 +8,9 @@ Menú interactivo sobre los pipelines CD (release definitions) de AzDO:
   1. Crear/actualizar ``secret.yaml`` (Kubernetes ``stringData``) en las
      ramas develop/qa/master (selección opcional) dentro del folder
      ``/<componente>/`` del repo de *properties*, usando las variables
-     marcadas como secretas del pipeline CD (--definition-id, uno o
-     separados por comas). Muestra reporte previo y solo aplica al
+     marcadas como secretas del pipeline CD más las no-secretas cuyo
+     nombre contiene PASS/PASSWORD/PWD/TOKEN/API/KEY (--definition-id,
+     uno o separados por comas). Muestra reporte previo y solo aplica al
      confirmar con ``s``. No sobreescribe llaves ya presentes; crea el
      archivo si no existe. Backup del archivo previo en outcome/.
   2. Validador: verifica que todas las variables secretas del CD existan
@@ -80,7 +81,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.11"
+__version__ = "1.0.12"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -284,15 +285,32 @@ def var_value(definition: Dict, name: str) -> str:
     return ""
 
 
-def secret_variables(definition: Dict) -> Dict[str, str]:
-    """{var_name: origen} para variables con isSecret — release-level +
-    scope de cada stage (environments[].variables)."""
-    out: Dict[str, str] = {}
+_NAME_SECRET_RX = re.compile(r"PASS|PASSWORD|PWD|TOKEN|API|KEY")
 
-    def _scan(vars_map: Dict, origin: str) -> None:
+
+def secret_variables(definition: Dict) -> Dict[str, Dict[str, Any]]:
+    """{var_name: {scope, secret, value}} — variables ``isSecret:true``
+    MÁS las no-secretas cuyo nombre contiene
+    PASS/PASSWORD/PWD/TOKEN/API/KEY (release + stages).
+
+    ``value`` viene vacío para las marcadas secret (AzDO las enmascara)
+    y con el valor real para las no-secretas matcheadas por nombre."""
+    out: Dict[str, Dict[str, Any]] = {}
+
+    def _scan(vars_map: Optional[Dict], scope: str) -> None:
         for vn, vinfo in (vars_map or {}).items():
-            if (vinfo or {}).get("isSecret"):
-                out.setdefault(vn, origin)
+            if not isinstance(vinfo, dict):
+                continue
+            secret = bool(vinfo.get("isSecret"))
+            if not secret and not _NAME_SECRET_RX.search(vn):
+                continue
+            # primer scope gana (release > stage), salvo upgrade
+            # no-secreta → secreta (su valor ya viene enmascarado)
+            if vn in out and (out[vn]["secret"] or not secret):
+                continue
+            val = "" if secret else str(vinfo.get("value") or "")
+            out[vn] = {"scope": scope, "secret": secret,
+                       "value": val}
 
     _scan(definition.get("variables"), "release")
     for env in definition.get("environments", []) or []:
@@ -449,12 +467,23 @@ def stringdata_filled_keys(text: str) -> List[str]:
 
 def merge_secret_yaml(existing: Optional[str], name: str,
                       sd_keys: List[str], data_keys: List[str],
-                      namespace: str = ""
+                      namespace: str = "",
+                      values: Optional[Dict[str, str]] = None
                       ) -> Tuple[str, List[str], List[str]]:
     """Fusiona llaves nuevas sin sobreescribir existentes, en
     stringData y data según corresponda.
 
-    Retorna (yaml_final, keys_nuevas, keys_ya_existentes)."""
+    Retorna (yaml_final, keys_nuevas, keys_ya_existentes).
+
+    ``values``: valor real de variables NO-secretas (matcheadas por
+    nombre) — en stringData va plano; en data se codifica base64
+    (K8s lo exige)."""
+    values = values or {}
+
+    def _data_val(k: str) -> str:
+        v = values.get(k, "")
+        return base64.b64encode(str(v).encode()).decode() if v else ""
+
     sd_keys = sorted(set(sd_keys))
     data_keys = sorted(set(data_keys))
     keys = sd_keys + data_keys
@@ -480,22 +509,25 @@ def merge_secret_yaml(existing: Optional[str], name: str,
             if not isinstance(sd, dict):
                 sd = {}
             for k in new_sd:
-                sd[k] = ""
+                sd[k] = values.get(k, "")
             if new_sd or sd:
                 doc["stringData"] = sd
             dt = doc.get("data")
             if not isinstance(dt, dict):
                 dt = {}
             for k in new_dt:
-                dt[k] = ""
+                dt[k] = _data_val(k)
             if new_dt or dt:
                 doc["data"] = dt
             return (yaml.safe_dump(doc, sort_keys=False,
                                    allow_unicode=True),
                     new_keys, keep_keys)
         # no parseable → insertar líneas en cada sección
-        add_sd = "".join(f'  {k}: ""\n' for k in new_sd)
-        add_dt = "".join(f'  {k}: ""\n' for k in new_dt)
+        add_sd = "".join(
+            f'  {k}: {json.dumps(str(values.get(k, "")))}\n'
+            for k in new_sd)
+        add_dt = "".join(f'  {k}: "{_data_val(k)}"\n'
+                         for k in new_dt)
         lines = existing.splitlines(keepends=True)
         for i, ln in enumerate(lines):
             if add_sd and re.match(r"^stringData:\s*$", ln.rstrip()):
@@ -523,9 +555,9 @@ def merge_secret_yaml(existing: Optional[str], name: str,
         "type": "Opaque",
     }
     if sd_keys:
-        doc["stringData"] = {k: "" for k in sd_keys}
+        doc["stringData"] = {k: values.get(k, "") for k in sd_keys}
     if data_keys:
-        doc["data"] = {k: "" for k in data_keys}
+        doc["data"] = {k: _data_val(k) for k in data_keys}
     if yaml:
         text = yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
     else:
@@ -535,10 +567,11 @@ def merge_secret_yaml(existing: Optional[str], name: str,
                 + "type: Opaque\n")
         if sd_keys:
             text += "stringData:\n" + "".join(
-                f'  {k}: ""\n' for k in sd_keys)
+                f'  {k}: {json.dumps(str(values.get(k, "")))}\n'
+                for k in sd_keys)
         if data_keys:
             text += "data:\n" + "".join(
-                f'  {k}: ""\n' for k in data_keys)
+                f'  {k}: "{_data_val(k)}"\n' for k in data_keys)
     return text, new_keys, keep_keys
 
 
@@ -745,9 +778,11 @@ def scan_files(org: str, project: str, headers: Dict, ctxs: List[Dict],
                 info["exists"] = cur is not None
                 info["content"] = cur
                 sd, dt = split_secret_keys(svars)
+                vals = {k: ctx["secret_vars"][k].get("value", "")
+                        for k in svars}
                 text, newk, keep = merge_secret_yaml(
                     cur, comp, sd, dt,
-                    ctx.get("namespace", ""))
+                    ctx.get("namespace", ""), vals)
                 info["final_text"] = text
                 info["new_keys"] = newk
                 info["keep_keys"] = keep
