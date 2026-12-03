@@ -70,7 +70,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -266,6 +266,34 @@ def stringdata_keys(text: str) -> List[str]:
                 break
             m = re.match(r"^\s+([A-Za-z0-9_\-.\[\]]+)\s*:", ln)
             if m:
+                keys.append(m.group(1))
+    return keys
+
+
+def stringdata_filled_keys(text: str) -> List[str]:
+    """Llaves de stringData con valor NO vacío (secretos ya
+    diligenciados)."""
+    if not text:
+        return []
+    if yaml:
+        try:
+            doc = yaml.safe_load(text) or {}
+            sd = doc.get("stringData") or {}
+            return [str(k) for k, v in sd.items()
+                    if v not in (None, "", "''", '""')]
+        except Exception:
+            pass
+    keys, in_sd = [], False
+    for ln in text.splitlines():
+        if re.match(r"^stringData:\s*$", ln):
+            in_sd = True
+            continue
+        if in_sd:
+            if ln.strip() and not ln.startswith((" ", "\t")):
+                break
+            m = re.match(r"^\s+([A-Za-z0-9_\-.]+)\s*:\s*(.*)$", ln)
+            if m and m.group(2).strip() not in (
+                    "", "''", '""', "~", "null", "Null", "NULL"):
                 keys.append(m.group(1))
     return keys
 
@@ -557,6 +585,109 @@ def validate_vars(org: str, project: str, headers: Dict,
     return rows
 
 
+def coverage_report(org: str, project: str, headers: Dict,
+                    ctxs: List[Dict], props_repo_id: str,
+                    branches: List[str], debug: bool
+                    ) -> Tuple[List[Dict], Dict[str, float]]:
+    """Reporte de cobertura por dimensión: archivo existe?, vars
+    presentes?, vars con valor?."""
+    rows: List[Dict] = []
+    comps_ok = set()
+    comps_all = set()
+    pipes_ok = set()
+    for ctx in ctxs:
+        comp = ctx["component"]
+        comps_all.add(comp)
+        path = f"/{comp}/{SECRET_FILE}"
+        svars = sorted(ctx["secret_vars"].keys())
+        comp_has_file = False
+        pipe_covered = bool(svars) is False or None
+        branches_ok = 0
+        for br in branches:
+            cur = get_file_content(org, project, props_repo_id, path,
+                                   br, headers, debug)
+            keys = set(stringdata_keys(cur or ""))
+            filled = set(stringdata_filled_keys(cur or ""))
+            present = [v for v in svars if v in keys]
+            withval = [v for v in svars if v in filled]
+            exists = cur is not None
+            comp_has_file = comp_has_file or exists
+            branches_ok += int(exists)
+            rows.append({
+                "def_id": ctx["def_id"], "name": ctx["name"],
+                "component": comp, "branch": br,
+                "file": exists, "nvars": len(svars),
+                "present": len(present), "filled": len(withval),
+                "missing": [v for v in svars if v not in keys],
+                "empty": [v for v in present if v not in filled]})
+        if comp_has_file:
+            comps_ok.add(comp)
+        if branches_ok == len(branches):
+            pipes_ok.add(ctx["def_id"])
+    tot_vars = sum(r["nvars"] for r in rows)
+    summary = {
+        "repositorios": (100.0 * len(comps_ok) / len(comps_all)
+                         if comps_all else 0.0),
+        "pipelines": (100.0 * len(pipes_ok) / len(ctxs)
+                      if ctxs else 0.0),
+        "archivos": (100.0 * sum(1 for r in rows if r["file"])
+                     / len(rows) if rows else 0.0),
+        "variables_en_yaml": (100.0 * sum(r["present"] for r in rows)
+                              / tot_vars if tot_vars else 0.0),
+        "variables_con_valor": (
+            100.0 * sum(r["filled"] for r in rows) / tot_vars
+            if tot_vars else 0.0),
+    }
+    return rows, summary
+
+
+def print_coverage(rows: List[Dict], summary: Dict[str, float],
+                   branches: List[str]) -> None:
+    _print("\n[bold]═══ Reporte de cobertura secret.yaml ═══[/]")
+    if RICH and console:
+        t = Table(box=box.ROUNDED)
+        for col in ("DEF ID", "PIPELINE", "REPO/COMP", "RAMA",
+                    "ARCHIVO", "VARS", "EN YAML", "CON VALOR",
+                    "FALTANTES"):
+            t.add_column(col, overflow="fold")
+        for r in rows:
+            faltan = ", ".join(r["missing"][:5]) \
+                + ("…" if len(r["missing"]) > 5 else "")
+            vacios = (" (vacíos: "
+                      + ", ".join(r["empty"][:4])
+                      + ("…" if len(r["empty"]) > 4 else "")
+                      + ")") if r["empty"] else ""
+            t.add_row(str(r["def_id"]), r["name"], r["component"],
+                      r["branch"],
+                      "[green]SI[/]" if r["file"] else "[red]NO[/]",
+                      str(r["nvars"]), str(r["present"]),
+                      str(r["filled"]),
+                      f"[red]{faltan}[/]{vacios}"
+                      if faltan or vacios else "[green]OK[/]")
+        console.print(t)
+        s = Table(box=box.ROUNDED, title="Cobertura por dimensión")
+        s.add_column("DIMENSIÓN")
+        s.add_column("%")
+        labels = {"repositorios": "Repositorios (archivo existe)",
+                  "pipelines": "Pipelines CD (archivo en todas las ramas)",
+                  "archivos": "Archivos secret.yaml por rama",
+                  "variables_en_yaml": "Variables secretas en yaml",
+                  "variables_con_valor": "Variables con valor"}
+        for k, lbl in labels.items():
+            pct = summary[k]
+            col = "green" if pct == 100 else ("yellow" if pct >= 50
+                                              else "red")
+            s.add_row(lbl, f"[{col}]{pct:.1f}%[/]")
+        console.print(s)
+    else:
+        for r in rows:
+            print(f"  [{r['def_id']}] {r['component']}@{r['branch']} "
+                  f"file={r['file']} vars={r['present']}/"
+                  f"{r['nvars']} con_valor={r['filled']}")
+        for k, v in summary.items():
+            print(f"  {k}: {v:.1f}%")
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # CLI + MENÚ
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -568,7 +699,8 @@ def get_args() -> argparse.Namespace:
     p.add_argument("--project", "-p", default=None,
                    help="Proyecto (si se omite se pregunta en el menú)")
     p.add_argument("--action", choices=["create", "validate-vars",
-                                        "validate-tasks", "menu"],
+                                        "validate-tasks", "report",
+                                        "menu"],
                    default="menu")
     p.add_argument("--definition-ids", default="",
                    help="Ids separados por comas (o uno solo)")
@@ -608,12 +740,14 @@ def main() -> int:
             print("\n  1) Crear/actualizar secret.yaml (develop/qa/master)")
             print("  2) Validar variables secretas en secret.yaml")
             print("  3) Validar lectura de secret.yaml en tasks del CD")
+            print("  4) Reporte de cobertura por dimensión")
             print("  0) Salir")
             sel = _ask("Opción", "1")
             if sel == "0":
                 return 0
             action = {"1": "create", "2": "validate-vars",
-                      "3": "validate-tasks"}.get(sel, "menu")
+                      "3": "validate-tasks", "4": "report"}.get(
+                          sel, "menu")
             if action == "menu":
                 continue
 
@@ -677,6 +811,11 @@ def main() -> int:
                    f"{nmiss} variable(s) faltante(s)[/]")
         elif action == "validate-tasks":
             print_task_hits(ctxs)
+        elif action == "report":
+            rows, summary = coverage_report(
+                org, project, headers, ctxs, props_repo["id"],
+                branches, args.debug)
+            print_coverage(rows, summary, branches)
 
         # en modo menú vuelve al ciclo; en modo CLI sale
         if args.action != "menu":

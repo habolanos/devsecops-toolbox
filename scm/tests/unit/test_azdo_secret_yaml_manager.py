@@ -139,3 +139,53 @@ def test_tasks_read_secret_yml_variant():
          [{"workflowTasks": [{"name": "t",
                               "inputs": {"file": "secret.yml"}}]}]}]}
     assert len(m.tasks_read_secret_yaml(d)) == 1
+
+
+# ── stringdata_filled_keys ────────────────────────────────────────────
+FILLED = """apiVersion: v1
+kind: Secret
+stringData:
+  CON_VALOR: "secreto123"
+  VACIO_DOBLE: ""
+  VACIO_SIMPLE: ''
+  NULL_VAL:
+"""
+
+
+def test_filled_keys_only_non_empty():
+    assert m.stringdata_filled_keys(FILLED) == ["CON_VALOR"]
+
+
+def test_filled_keys_empty_text():
+    assert m.stringdata_filled_keys("") == []
+
+
+# ── coverage_report ───────────────────────────────────────────────────
+def test_coverage_report(monkeypatch):
+    calls = {}
+
+    def fake_file(org, project, repo, path, branch, headers, debug):
+        calls.setdefault(branch, 0)
+        if branch == "develop":
+            return FILLED
+        return None  # qa/master sin archivo
+
+    monkeypatch.setattr(m, "get_file_content", fake_file)
+    ctxs = [{"def_id": 1, "name": "p1", "component": "my-comp",
+             "secret_vars": {"CON_VALOR": "release",
+                             "FALTANTE": "release"},
+             "task_hits": [], "files": {}}]
+    rows, summary = m.coverage_report(
+        "org", "proj", {}, ctxs, "repo-id",
+        ["develop", "qa", "master"], False)
+    assert len(rows) == 3
+    dev = next(r for r in rows if r["branch"] == "develop")
+    assert dev["file"] is True
+    assert dev["present"] == 1 and dev["filled"] == 1
+    assert dev["missing"] == ["FALTANTE"]
+    # resumen: 1/3 archivos, repo existe, pipeline no (falta qa/master)
+    assert summary["archivos"] == 100.0 / 3
+    assert summary["repositorios"] == 100.0
+    assert summary["pipelines"] == 0.0
+    # vars: CON_VALOR+FALTANTE ×3 ramas = 6 slots; 1 presente con valor
+    assert summary["variables_en_yaml"] == 100.0 / 6
