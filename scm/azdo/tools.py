@@ -427,7 +427,7 @@ TOOLS: Dict = {
         "status":      "ready",
     },
     "54": {
-        "name":        "Secret.yaml Manager",
+        "name":        "Secret.yaml Builder",
         "description": "Menú interactivo: 1) crea/actualiza secret.yaml (K8s) en develop/qa/master del folder <componente> del repo properties desde las variables secretas del CD — vars con PASS/PASSWORD/TOKEN van a `data:` y el resto a `stringData:`; `metadata.namespace` desde la variable `artifact.namespace` del CD (o se pregunta); preview + confirmación + backup, sin overwrite de llaves; 2) valida que las variables secretas del CD estén en el secret.yaml por rama; 3) valida si alguna task del CD ya lee secret.yaml; 4) reporte de cobertura por dimensión (repo/pipeline/archivo/variables con % y estado de valores).",
         "path":        "azdo_secret_yaml_manager.py",
         "args":        ["--pat", "--org", "--project", "--debug"],
