@@ -114,9 +114,15 @@ def test_component_repo_name_skips_properties():
     assert m.component_repo_name(DEF, repo) == "my-comp"
 
 
-def test_component_repo_name_fallback_def_name():
+def test_component_repo_name_no_git_artifact():
+    """Sin artifact Git source → "" (el pipeline se omite)."""
     d = {"name": "fallback-comp-CD", "artifacts": []}
-    assert m.component_repo_name(d, None) == "fallback-comp"
+    assert m.component_repo_name(d, None) == ""
+    d2 = {"name": "x-CD",
+          "artifacts": [{"type": "Build",
+                         "definitionReference": {}}]}
+    assert m.component_repo_name(d2, None,
+                                 [{"id": "a", "name": "x"}]) == ""
 
 
 def test_component_repo_name_by_id_and_prefix():
@@ -138,18 +144,16 @@ def test_component_repo_name_by_id_and_prefix():
         "cds-oms-businessunit-address-daily"
 
 
-def test_component_repo_name_repos_prefix_fallback():
-    """Artifacts sin repo resoluble → matchea nombre de repo contra el
-    nombre de la def."""
-    d = {"name": "cds-oms-businessunit-address-daily-dag-CD",
+def test_component_repo_name_build_artifact_skipped():
+    """Artifact Build con repository no cuenta — solo type Git."""
+    d = {"name": "comp-CD",
          "artifacts": [{"type": "Build",
-                        "definitionReference": {}}]}
+                        "definitionReference":
+                            {"repository": {"id": "guid-b"}}}]}
     props = {"id": "guid-props", "name": "properties"}
     repos = [{"id": "guid-props", "name": "properties"},
-             {"id": "guid-comp",
-              "name": "cds-oms-businessunit-address-daily"}]
-    assert m.component_repo_name(d, props, repos) == \
-        "cds-oms-businessunit-address-daily"
+             {"id": "guid-b", "name": "comp"}]
+    assert m.component_repo_name(d, props, repos) == ""
 
 
 # ── tasks_read_secret_yaml ────────────────────────────────────────────

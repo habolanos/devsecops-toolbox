@@ -71,7 +71,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.6"
+__version__ = "1.0.7"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -191,17 +191,17 @@ def component_repo_name(definition: Dict,
                         repos: Optional[List[Dict]] = None) -> str:
     """Nombre del repo Git del componente = folder dentro de properties.
 
-    Resuelve artifacts[].definitionReference.repository (id o name,
-    resolviendo el id contra la lista de repos), excluye el repo
-    properties y prefiere el candidato que sea prefijo del nombre de
-    la definición (la def suele llamarse <componente>-…-CD).
-    Fallback: nombre de la def sin sufijo -CD."""
-    pname = ((props_repo or {}).get("name") or "").lower()
+    SOLO el artifact de tipo ``Git`` (source): resuelve
+    definitionReference.repository por name o por id contra la lista
+    de repos, excluyendo el repo de properties. Sin artifact Git
+    resoluble → ``""`` (el pipeline no se procesa)."""
     pid = (props_repo or {}).get("id", "")
     by_id = {r.get("id"): (r.get("name") or "")
              for r in (repos or [])}
     candidates: List[str] = []
     for art in definition.get("artifacts", []) or []:
+        if (art.get("type") or "").lower() != "git":
+            continue
         ref = art.get("definitionReference") or {}
         repo = ref.get("repository") or {}
         rid = repo.get("id") if isinstance(repo, dict) else repo
@@ -224,26 +224,7 @@ def component_repo_name(definition: Dict,
             if cnorm and cnorm in dnorm:
                 return c
         return candidates[0]
-    # fallback 2: nombre de repo del proyecto contenido en el nombre
-    # de la def (la def suele llamarse <componente>-…-CD) — el más
-    # largo gana
-    dnorm = re.sub(r"[-_\s]", "",
-                   (definition.get("name") or "").lower())
-    best = None
-    for r in (repos or []):
-        rname = (r.get("name") or "")
-        if "properties" in rname.lower():
-            continue
-        rnorm = re.sub(r"[-_\s]", "", rname.lower())
-        if rnorm and rnorm in dnorm and (
-                best is None
-                or len(rnorm) > len(re.sub(r"[-_\s]", "",
-                                           best.lower()))):
-            best = rname
-    if best:
-        return best
-    name = (definition.get("name") or "").strip()
-    return re.sub(r"[-_\s]+CD$", "", name, flags=re.I) or name
+    return ""
 
 
 def secret_variables(definition: Dict) -> Dict[str, str]:
@@ -583,6 +564,10 @@ def load_contexts(org: str, project: str, headers: Dict, ids: List[int],
                    f"¿es un release/CD, no CI?[/]")
             continue
         comp = component_repo_name(definition, props_repo, repos)
+        if not comp:
+            _print(f"[red]  ✘ definitionId {did}: sin artifact Git "
+                   f"source — omitido[/]")
+            continue
         svars = secret_variables(definition)
         hits = tasks_read_secret_yaml(definition)
         ctxs.append({"def_id": did,
