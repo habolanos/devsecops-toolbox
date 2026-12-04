@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.55"
+__version__ = "1.8.56"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -514,6 +514,8 @@ TOOLS: Dict = {
         "path":        "azdo_release_manifest_drift.py",
         "args":        ["--pat", "--org", "--project", "--definition-ids",
                         "--stage-name", "--task-patterns", "--prev-release",
+                        "--live-diff", "--live-cluster", "--live-location",
+                        "--live-project",
                         "--show-skipped",
                         "--threads", "--severity", "--debug"],
         "group":       "drift",
@@ -2511,6 +2513,27 @@ def run_tool(tool_key: str):
         val = input().strip().lower()
         if val != "n":
             extra.append("--prev-release")
+
+    if "--live-diff" in tool_args:
+        print(f"{Colors.BOLD}¿Comparar contra el estado VIVO del cluster GKE "
+              f"(kubectl get)? Requiere gcloud+kubectl. (s/n) [n]:{Colors.ENDC} ", end="")
+        if input().strip().lower() == "s":
+            extra.append("--live-diff")
+            print(f"{Colors.BOLD}  Cluster GKE (vacío = autodetectar de "
+                  f"logs/config):{Colors.ENDC} ", end="")
+            val = input().strip()
+            if val:
+                extra += ["--live-cluster", val]
+            print(f"{Colors.BOLD}  Zona/región del cluster (ej. us-central1-a):"
+                  f"{Colors.ENDC} ", end="")
+            val = input().strip()
+            if val:
+                extra += ["--live-location", val]
+            print(f"{Colors.BOLD}  Proyecto GCP del cluster (vacío = "
+                  f"autodetectar):{Colors.ENDC} ", end="")
+            val = input().strip()
+            if val:
+                extra += ["--live-project", val]
 
     if "--show-skipped" in tool_args:
         print(f"{Colors.BOLD}¿Mostrar pipelines omitidos (sin stage/deploy)? (s/n) [n]:{Colors.ENDC} ", end="")

@@ -1008,6 +1008,16 @@ cluster** (cambios hechos por fuera del pipeline).
    (`created`/`configured`/`unchanged`/`deleted`/`replaced` + warnings).
    Soporta el formato de kubectl < 1.18 (`kind "name" configured`) y el
    moderno (`kind/name configured`), más sufijos `(server dry run)`.
+7. **Comparación 3 — cluster vivo** (`--live-diff`, opt-in): consulta el
+   estado **real** de GKE con `kubectl get <kind> <name> -o yaml` por cada
+   objeto del manifiesto (y los aplicados fuera del manifiesto), usando
+   kubeconfig aislado + `ensure_gke_cluster_credentials` de `scm/utils.py`.
+   El cluster se resuelve por pipeline así: `--live-cluster`/
+   `--live-location`/`--live-project` > pistas en los propios logs del
+   release (`get-credentials`, contextos `gke_<p>_<l>_<c>`) >
+   `gcp.kubernetes`/`gcp.project_id` de `config.json` > `gcloud` si el
+   proyecto tiene un solo cluster. Detecta el **drift post-deploy** que los
+   logs históricos no pueden ver.
 
 #### Señales de drift detectadas
 
@@ -1024,6 +1034,13 @@ cluster** (cambios hechos por fuera del pipeline).
 | INFO | `UNRENDERED_NAME` | Objeto del manifiesto con placeholders sin renderizar (`#{var}#`, `$(var)`, `{{var}}`) — el show manifest mostró el template pre-sustitución |
 | INFO | `EMPTY_LOG` | Log de una task apply vacío o no descargable |
 | INFO | `CREATED` / `CONFIGURED` / `EXPECTED_CONFIG` | Contexto (creado, reconfigurado sin previo, cambio explicado por el manifiesto) |
+| HIGH | `LIVE_MISSING` | `--live-diff`: objeto del manifiesto que **no existe** en el cluster vivo — eliminado post-deploy |
+| HIGH | `LIVE_NOT_MANAGED` | `--live-diff`: el objeto vivo carece de `last-applied-configuration` — creado/reescrito fuera de `kubectl apply` |
+| MEDIUM | `LIVE_SPEC_DIFFERS` | `--live-diff`: campos declarados por el manifiesto difieren del estado vivo (edición manual, `kubectl edit/patch`, consola) |
+| LOW | `LIVE_REPLICAS_DIFF` | `--live-diff`: solo `spec.replicas` difiere — ¿HPA o escalado manual? |
+| LOW | `LIVE_EXTRA_GONE` | `--live-diff`: objeto aplicado por el pipeline (fuera del manifiesto) que ya no existe en el cluster |
+| LOW | `LIVE_CHECK_ERROR` | `--live-diff`: objeto no verificable (timeout, permiso, tipo no servido por el cluster) |
+| INFO | `LIVE_UNAVAILABLE` | `--live-diff` sin resultados (sin kubectl/gcloud, cluster no resuelto, get-credentials falló) |
 
 `--prev-release` repite el flujo sobre el **segundo** deploy efectivo y
 compara manifiestos documento a documento (YAML canonical): habilita la
@@ -1042,6 +1059,12 @@ python azdo_release_manifest_drift.py --definition-ids 3670,3701 --prev-release
 python azdo_release_manifest_drift.py --definition-ids "wms" \
     --task-patterns "k8.?manifest|kubectl.*apply" \
     --stage-name production --output both --threads 6
+
+# Drift vs el estado vivo del cluster (kubectl + gcloud requeridos)
+python azdo_release_manifest_drift.py --definition-ids 3670 --live-diff
+python azdo_release_manifest_drift.py --definition-ids 3670 --live-diff \
+    --live-cluster gke-prod --live-location us-central1-a \
+    --live-project my-gcp-project
 ```
 
 Credenciales: `--pat/--org/--project` o `azdo.*` en `scm/config.json`
@@ -1051,7 +1074,10 @@ más los findings sin objeto; los pipelines sin stage o sin deploy efectivo
 se colapsan en un conteo (`--show-skipped` para verlos uno a uno).
 `--output json|csv|html|both|all` exporta a `outcome/` (`all` incluye un
 **reporte HTML autocontenido** con resumen, detalle por pipeline y tabla de
-objetos). Exit `2` si alguna severidad ≥ HIGH.
+objetos). Con `--live-diff` la tabla gana la columna **Live** (✓ coincide /
+~ difiere / ✗ ausente / ? sin verificar) y cada pipeline muestra la
+**Comparación 3** con el target resuelto y el campo-a-campo del drift.
+Exit `2` si alguna severidad ≥ HIGH.
 
 ### 11 · Pipeline CD Backup & Restore — rollback por revisión — opción 27
 
@@ -1880,6 +1906,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-04 | 1.9.117 | **Opción 45: Comparación 3 — manifiesto vs cluster vivo** — `--live-diff` opt-in consulta GKE en vivo (`kubectl get -o yaml` por objeto del manifiesto, kubeconfig aislado) y difiere vs lo aplicado: `LIVE_MISSING`/`LIVE_NOT_MANAGED` HIGH, `LIVE_SPEC_DIFFERS` MEDIUM, `LIVE_REPLICAS_DIFF`/`LIVE_EXTRA_GONE`/`LIVE_CHECK_ERROR` LOW. Cluster resuelto por args > logs del release > config.json > gcloud. Columna Live en tabla de objetos + resumen, bloque Comparación 3 consola/HTML. manifest_drift v1.0.10, tools v1.8.56. Tests: +17 (118 módulo) | `scm/azdo/azdo_release_manifest_drift.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_release_manifest_drift.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-03 | 1.9.110 | **Opción 54: patrón `USER` + Excel por defecto** — `USER` entra al regex de selección (todas las sub-opciones); export ahora JSON+HTML+**xlsx** por ejecución. secret_yaml_manager v1.0.14 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.109 | **Opción 54: spinner + barra de progreso en fases largas** — `Progress` Rich en carga de defs, escaneo de archivos y cobertura (avance por pipeline vía `as_completed`); resumen "Cobertura por dimensión" al final. secret_yaml_manager v1.0.13 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.108 | **Opción 54: vars no-secretas por nombre + valores reales** — selección amplia a `PASS/PASSWORD/PWD/TOKEN/API/KEY` en el nombre (release+stage) con valor real (plano en `stringData:`, base64 en `data:`); `secret_variables` → `{scope,secret,value}`; primer scope gana salvo upgrade a secreta. secret_yaml_manager v1.0.12. Tests: +3 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |

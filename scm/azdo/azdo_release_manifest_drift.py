@@ -28,6 +28,21 @@ Auditoría de consistencia de un stage CD (default: Production):
        INFO    'created' en objeto nuevo / 'configured' explicado por
                cambio de manifiesto
 
+  6. Con --live-diff: compara el manifiesto contra el estado VIVO del
+     cluster GKE (kubectl get -o yaml por objeto) — detecta drift
+     post-deploy que el apply histórico no puede ver:
+
+       HIGH    objeto del manifiesto ausente en el cluster (LIVE_MISSING)
+       HIGH    objeto vivo sin last-applied-configuration (LIVE_NOT_MANAGED)
+       MEDIUM  campos del manifiesto difieren del estado vivo
+               (LIVE_SPEC_DIFFERS — edición manual, escalado HPA…)
+       LOW     objeto no verificable (LIVE_CHECK_ERROR)
+
+     El cluster se resuelve por: --live-cluster/--live-location/
+     --live-project > pistas en los logs del release (get-credentials,
+     contexto gke_*) > gcp.kubernetes/gcp.project_id de config.json >
+     auto-descubrimiento con gcloud si el proyecto tiene un solo cluster.
+
 Uso:
     python azdo_release_manifest_drift.py
     python azdo_release_manifest_drift.py --definition-ids 3670
@@ -42,6 +57,9 @@ import argparse
 import difflib
 import html as _html
 import json
+import os
+import shutil
+import subprocess
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -54,18 +72,32 @@ import yaml
 BASE_DIR = Path(__file__).resolve().parent          # scm/azdo
 SCM_ROOT = BASE_DIR.parent                          # scm/
 
-__version__ = "1.0.9"
+__version__ = "1.0.10"
 
 # Reuso del cliente/config del remediator (mismo directorio)
 try:
     from scm.azdo.scm_inspection_remediator import (
-        AzdoClient, get_azdo_params, resolve_outcome_dir, _env_token, _LOG_TS,
+        AzdoClient, get_azdo_params, load_config, resolve_outcome_dir,
+        _env_token, _LOG_TS,
     )
 except ImportError:
     sys.path.insert(0, str(BASE_DIR))
     from scm_inspection_remediator import (
-        AzdoClient, get_azdo_params, resolve_outcome_dir, _env_token, _LOG_TS,
+        AzdoClient, get_azdo_params, load_config, resolve_outcome_dir,
+        _env_token, _LOG_TS,
     )
+
+try:
+    from scm.utils import (gke_context_name, gke_kube_env, gke_location_flag,
+                           ensure_gke_cluster_credentials)
+except ImportError:
+    sys.path.insert(0, str(SCM_ROOT))
+    try:
+        from utils import (gke_context_name, gke_kube_env, gke_location_flag,
+                           ensure_gke_cluster_credentials)
+    except ImportError:
+        gke_context_name = gke_kube_env = gke_location_flag = \
+            ensure_gke_cluster_credentials = None
 
 try:
     from rich import box
@@ -116,6 +148,19 @@ def get_args() -> argparse.Namespace:
                    help="Comparar manifiesto del último release efectivo vs el "
                         "anterior: 'configured' con YAML idéntico = edición "
                         "manual en el cluster")
+    p.add_argument("--live-diff", action="store_true",
+                   help="Comparar el manifiesto aplicado contra el estado "
+                        "vivo del cluster GKE (kubectl get -o yaml por "
+                        "objeto). Requiere kubectl + gcloud")
+    p.add_argument("--live-cluster", default="",
+                   help="Cluster GKE para --live-diff (vacío = autodetectar "
+                        "de logs/config.json/gcloud)")
+    p.add_argument("--live-location", default="",
+                   help="Zona/región del cluster (ej. us-central1-a)")
+    p.add_argument("--live-project", default="",
+                   help="Proyecto GCP del cluster (vacío = autodetectar)")
+    p.add_argument("--live-timeout", type=int, default=30,
+                   help="Timeout por kubectl get (default: 30s)")
     p.add_argument("--top-deployments", type=int, default=10,
                    help="Deployments a revisar buscando efectivos (default: 10)")
     p.add_argument("--output",
@@ -832,6 +877,326 @@ def analyze_manifest(objects: Dict[str, Dict], apply: Dict,
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
+# LIVE DIFF — manifiesto vs estado vivo del cluster (kubectl get)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+_LIVE_STATE_MARK = {"same": "✓", "changed": "~", "missing": "✗",
+                    "error": "?"}
+
+# Pistas del cluster destino dentro de los logs del release
+_GKE_CTX_RE = re.compile(r"gke_([^_\s\"']+)_([^_\s\"']+)_([^_\s\"']+)")
+_GET_CREDS_RE = re.compile(
+    r"container\s+clusters\s+get-credentials\s+([a-z0-9][a-z0-9-]*)", re.I)
+_GCLOUD_PROJ_RE = re.compile(r"--project[=\s]+([a-z0-9-]+)")
+_GCLOUD_LOC_RE = re.compile(r"--(?:zone|region)[=\s]+([a-z0-9-]+)")
+
+
+def detect_cluster_hints(logs: Dict[str, str]) -> Dict[str, str]:
+    """Extrae proyecto/cluster/location de los propios logs del release
+    (get-credentials, contextos gke_*, flags --project/--zone/--region)."""
+    hints: Dict[str, str] = {}
+    for text in (logs or {}).values():
+        for line in (text or "").splitlines():
+            m = _GKE_CTX_RE.search(line)
+            if m:
+                hints.update(project=m.group(1), location=m.group(2),
+                             cluster=m.group(3))
+            m = _GET_CREDS_RE.search(line)
+            if m:
+                hints["cluster"] = m.group(1)
+                mp = _GCLOUD_PROJ_RE.search(line)
+                if mp:
+                    hints["project"] = mp.group(1)
+                ml = _GCLOUD_LOC_RE.search(line)
+                if ml:
+                    hints["location"] = ml.group(1)
+    return hints
+
+
+def gcloud_default_project(timeout: int = 15) -> str:
+    """Proyecto activo de `gcloud config` ('' si no hay o falla)."""
+    try:
+        r = subprocess.run("gcloud config get-value project", shell=True,
+                           capture_output=True, text=True, timeout=timeout)
+        v = (r.stdout or "").strip()
+        return "" if r.returncode or v.startswith("(") else v
+    except Exception:
+        return ""
+
+
+def gcloud_find_single_cluster(project: str, timeout: int = 30) -> Dict:
+    """{cluster, location} si el proyecto tiene EXACTAMENTE un cluster
+    GKE; {} si hay 0, varios o el comando falla."""
+    try:
+        r = subprocess.run(
+            f"gcloud container clusters list --project={project} "
+            "--format=value(name,location)",
+            shell=True, capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0:
+            return {}
+        rows = [l.split() for l in (r.stdout or "").splitlines()
+                if l.strip()]
+        if len(rows) == 1 and len(rows[0]) >= 2:
+            return {"cluster": rows[0][0], "location": rows[0][1]}
+    except Exception:
+        pass
+    return {}
+
+
+def resolve_live_target(args, logs: Dict[str, str], cfg: Dict) -> Dict:
+    """Resuelve {project, cluster, location, source, resolved}:
+    args explícitos > pistas en logs > config.json > gcloud."""
+    a_project = getattr(args, "live_project", "") or ""
+    a_cluster = getattr(args, "live_cluster", "") or ""
+    a_location = getattr(args, "live_location", "") or ""
+    target = {"project": a_project, "cluster": a_cluster,
+              "location": a_location, "source": "", "resolved": False}
+    src: List[str] = []
+    if a_project or a_cluster or a_location:
+        src.append("args")
+    hints = detect_cluster_hints(logs)
+    for k in ("cluster", "location", "project"):
+        if not target[k] and hints.get(k):
+            target[k] = hints[k]
+            src.append("logs")
+    gcp = (cfg or {}).get("gcp", {}) or {}
+    k8s = gcp.get("kubernetes", {}) or {}
+    for k, val in (("project", gcp.get("project_id", "")),
+                   ("cluster", k8s.get("cluster_name", "")),
+                   ("location", k8s.get("cluster_region", ""))):
+        if not target[k] and val:
+            target[k] = val
+            src.append("config")
+    if not target["project"]:
+        target["project"] = gcloud_default_project()
+        if target["project"]:
+            src.append("gcloud")
+    if target["project"] and not (target["cluster"] and target["location"]):
+        found = gcloud_find_single_cluster(target["project"],
+                                           getattr(args, "live_timeout", 30))
+        for k in ("cluster", "location"):
+            if not target[k] and found.get(k):
+                target[k] = found[k]
+                src.append("gcloud")
+    target["source"] = "+".join(dict.fromkeys(src)) or "—"
+    target["resolved"] = bool(
+        target["project"] and target["cluster"] and target["location"])
+    return target
+
+
+def _kubectl(args: List[str], kube_env: dict,
+             timeout: int) -> Tuple[str, str]:
+    """Ejecuta kubectl; retorna (stdout, error). 'NOTFOUND' marca 404."""
+    try:
+        r = subprocess.run(["kubectl"] + args, capture_output=True,
+                           text=True, timeout=timeout, env=kube_env)
+    except subprocess.TimeoutExpired:
+        return "", f"timeout >{timeout}s"
+    except FileNotFoundError:
+        return "", "kubectl no instalado"
+    except Exception as e:
+        return "", str(e)[:160]
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "").strip()
+        if "NotFound" in err or "not found" in err:
+            return "", "NOTFOUND"
+        return "", (err.splitlines()[0] if err
+                    else f"rc={r.returncode}")[:200]
+    return r.stdout, ""
+
+
+def kubectl_get_live(context: str, kube_env: dict, kind: str, name: str,
+                     namespace: str, timeout: int) -> Tuple[Optional[Dict], str]:
+    """Estado vivo de un objeto: (dict|None, error).
+
+    Sin namespace declarado: intenta el ns por defecto del contexto y, si no
+    existe ahí, busca por field-selector en todos los namespaces."""
+    base = ["--context", context, "get", (kind or "").lower()]
+    if namespace:
+        out, err = _kubectl(base + [name, "-n", namespace, "-o", "yaml"],
+                            kube_env, timeout)
+    else:
+        out, err = _kubectl(base + [name, "-o", "yaml"], kube_env, timeout)
+        if err == "NOTFOUND":
+            out, err = _kubectl(
+                base + ["-A", "--field-selector", f"metadata.name={name}",
+                        "-o", "json"], kube_env, timeout)
+            if not err:
+                try:
+                    items = (json.loads(out) or {}).get("items") or []
+                except Exception:
+                    items = []
+                if len(items) == 1:
+                    return items[0], ""
+                if items:
+                    return items[0], ""
+                return None, "NOTFOUND"
+    if err:
+        return None, err
+    try:
+        obj = yaml.safe_load(out)
+        return (obj if isinstance(obj, dict) else None), ""
+    except Exception:
+        return None, "YAML inválido"
+
+
+def analyze_live_diff(objects: Dict[str, Dict], kube_env: dict, context: str,
+                      timeout: int = 30,
+                      extra_objects: Optional[Dict] = None) -> Dict:
+    """kubectl get por objeto → rows {key, object, state, fields, detail}.
+
+    extra_objects: objetos vistos en el apply pero no en el manifiesto
+    (se verifican igualmente, marcados source='apply')."""
+    rows: List[Dict] = []
+    stats = {"same": 0, "changed": 0, "missing": 0, "error": 0}
+    seen: set = set()
+    for source, pool in (("manifest", objects or {}),
+                         ("apply", extra_objects or {})):
+        for key, o in sorted(pool.items()):
+            if key in seen or _PLACEHOLDER.search(o.get("name", "")):
+                continue
+            seen.add(key)
+            live, err = kubectl_get_live(
+                context, kube_env, o["kind"], o["name"],
+                o.get("namespace", ""), timeout)
+            row = {"key": key, "source": source,
+                   "object": f"{o['kind']}/{o['name']}",
+                   "ns": o.get("namespace") or "",
+                   "state": "", "fields": [], "detail": "",
+                   "managed": None}
+            if err == "NOTFOUND":
+                row["state"] = "missing"
+                row["detail"] = "No existe en el cluster."
+            elif err:
+                row["state"] = "error"
+                row["detail"] = err
+            elif live is None:
+                row["state"] = "error"
+                row["detail"] = "respuesta vacía del cluster"
+            else:
+                ann = (live.get("metadata") or {}).get("annotations") or {}
+                row["managed"] = ("kubectl.kubernetes.io/"
+                                  "last-applied-configuration") in ann
+                if source == "manifest":
+                    fields = _diff_subset(
+                        normalize_applied_object(_object_of(o)),
+                        normalize_applied_object(live))
+                    row["fields"] = fields
+                    if fields:
+                        row["state"] = "changed"
+                        row["replicas_only"] = all(
+                            f["path"] == "spec.replicas" for f in fields)
+                    else:
+                        row["state"] = "same"
+                else:
+                    row["state"] = "same"
+            stats[row["state"]] += 1
+            rows.append(row)
+    return {"rows": rows, "stats": stats}
+
+
+def run_live_diff(objects: Dict[str, Dict], logs: Dict[str, str], args,
+                  extra_objects: Optional[Dict] = None) -> Dict:
+    """Resuelve el cluster, obtiene credenciales y difiere cada objeto."""
+    live: Dict = {"enabled": True, "target": {}, "resolved": False,
+                  "error": "", "rows": [], "stats": {}}
+    if not objects and not extra_objects:
+        live["error"] = "sin objetos que verificar"
+        return live
+    if ensure_gke_cluster_credentials is None:
+        live["error"] = "helpers GKE no disponibles (scm/utils.py)"
+        return live
+    for tool in ("kubectl", "gcloud"):
+        if not shutil.which(tool):
+            live["error"] = f"{tool} no encontrado en PATH"
+            return live
+    target = resolve_live_target(args, logs, load_config())
+    live["target"] = target
+    if not target["resolved"]:
+        live["error"] = ("cluster no resuelto — indique --live-cluster, "
+                         "--live-location y --live-project")
+        return live
+    live["resolved"] = True
+    ok = ensure_gke_cluster_credentials(
+        target["project"], target["cluster"], target["location"],
+        timeout=max(getattr(args, "live_timeout", 30), 60))
+    if not ok:
+        live["error"] = (f"get-credentials falló para {target['cluster']} "
+                         f"@ {target['location']} ({target['project']})")
+        return live
+    ctx = gke_context_name(target["project"], target["location"],
+                           target["cluster"])
+    kube_env = gke_kube_env(target["cluster"], target["project"])
+    live.update(analyze_live_diff(objects, kube_env, ctx,
+                                  getattr(args, "live_timeout", 30),
+                                  extra_objects))
+    return live
+
+
+def live_diff_findings(live: Dict) -> List[Dict]:
+    """Findings de la comparación manifiesto vs cluster vivo."""
+    findings: List[Dict] = []
+    if not live:
+        return findings
+    if live.get("error"):
+        findings.append({
+            "severity": "INFO", "rule": "LIVE_UNAVAILABLE", "object": "",
+            "detail": f"--live-diff sin resultados: {live['error']}"})
+        return findings
+    for row in live.get("rows", []):
+        st, disp = row["state"], row["object"]
+        if st == "missing":
+            if row.get("source") == "apply":
+                findings.append({
+                    "severity": "LOW", "rule": "LIVE_EXTRA_GONE",
+                    "object": disp, "key": row["key"],
+                    "detail": "Objeto aplicado por el pipeline que ya no "
+                              "existe en el cluster vivo (¿limpieza manual "
+                              "o del apply posterior?)."})
+            else:
+                findings.append({
+                    "severity": "HIGH", "rule": "LIVE_MISSING",
+                    "object": disp, "key": row["key"],
+                    "detail": "Declarado en el manifiesto pero NO existe en "
+                              "el cluster vivo — eliminado post-deploy."})
+        elif st == "changed":
+            if row.get("replicas_only"):
+                rep = row["fields"][0]
+                findings.append({
+                    "severity": "LOW", "rule": "LIVE_REPLICAS_DIFF",
+                    "object": disp, "key": row["key"],
+                    "detail": f"spec.replicas difiere: manifiesto "
+                              f"{rep['manifest']} → vivo {rep['apply']} — "
+                              f"¿HPA o escalado manual?"})
+            else:
+                paths = ", ".join(f["path"] for f in row["fields"][:4])
+                extra = (f" (+{len(row['fields']) - 4} más)"
+                         if len(row["fields"]) > 4 else "")
+                findings.append({
+                    "severity": "MEDIUM", "rule": "LIVE_SPEC_DIFFERS",
+                    "object": disp, "key": row["key"],
+                    "detail": f"Campos del manifiesto que difieren del "
+                              f"estado vivo: {paths}{extra} — edición "
+                              f"post-deploy (kubectl edit/patch, consola, "
+                              f"otro pipeline)."})
+        elif st == "error":
+            findings.append({
+                "severity": "LOW", "rule": "LIVE_CHECK_ERROR",
+                "object": disp, "key": row["key"],
+                "detail": f"No se pudo verificar contra el cluster: "
+                          f"{row['detail']}"})
+        if st in ("same", "changed") and row.get("managed") is False:
+            findings.append({
+                "severity": "HIGH", "rule": "LIVE_NOT_MANAGED",
+                "object": disp, "key": row["key"],
+                "detail": "El objeto vivo carece de la anotación "
+                          "last-applied-configuration — NO está gestionado "
+                          "por kubectl apply (creado/reescrito por otra "
+                          "vía)."})
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
 # DIFF — definición actual vs snapshot del release
 # ═══════════════════════════════════════════════════════════════════════════════
 
@@ -1096,6 +1461,16 @@ def analyze_definition(client: AzdoClient, summary: Dict, args,
     result["findings"].extend(
         analyze_manifest(objects, apply, prev_objects,
                          result.get("applied_diff")))
+
+    # ── Comparación 3: manifiesto vs estado vivo del cluster ──
+    if getattr(args, "live_diff", False):
+        result["live_diff"] = run_live_diff(
+            objects, logs, args,
+            extra_objects={k: o for k, o in apply_objects.items()
+                           if k not in objects})
+        result["findings"].extend(
+            live_diff_findings(result["live_diff"]))
+
     result["severity"] = min(
         (f["severity"] for f in result["findings"]),
         key=lambda s: SEV_ORDER.get(s, 9), default="NONE")
@@ -1133,12 +1508,19 @@ def build_object_rows(r: Dict) -> Tuple[List[Dict], List[Dict]]:
         else:
             other.append(f)
 
+    live_by_key = {x["key"]: x
+                   for x in (r.get("live_diff") or {}).get("rows", [])}
+    live_ran = bool(r.get("live_diff"))
+
     def _row(key, obj_name, ns, in_manifest, verdict):
         fs = fby_key.get(key, [])
         sev = min((f["severity"] for f in fs),
                   key=lambda s: SEV_ORDER.get(s, 9), default="")
+        lv = live_by_key.get(key) or {}
         return {"object": obj_name, "ns": ns, "in_manifest": in_manifest,
                 "verdict": verdict or "—", "severity": sev,
+                "live": (_LIVE_STATE_MARK.get(lv.get("state", ""), "—")
+                         if live_ran else ""),
                 "rules": ", ".join(sorted({f["rule"] for f in fs}))}
 
     rows = []
@@ -1371,26 +1753,40 @@ def print_result(r: Dict):
             f"{verdict_line}")
 
     rows, other_findings = build_object_rows(r)
+    live_ran = bool(r.get("live_diff"))
     if rows:
         if console:
             t = Table(box=box.SIMPLE, expand=False)
-            for col in ("Objeto", "NS", "Manif.", "Apply",
-                        "Severidad", "Regla"):
+            cols = ["Objeto", "NS", "Manif.", "Apply"]
+            if live_ran:
+                cols.append("Live")
+            cols += ["Severidad", "Regla"]
+            for col in cols:
                 t.add_column(col)
+            _LIVE_STYLE = {"✓": "green", "~": "yellow", "✗": "bold red",
+                           "?": "dim"}
             for row in rows:
                 sev = row["severity"]
                 sev_cell = (f"[{SEV_STYLE[sev]}]{sev}[/]"
                             if sev else "[green]OK[/]")
-                t.add_row(row["object"], row["ns"], row["in_manifest"],
-                          row["verdict"], sev_cell, row["rules"] or "—")
+                cells = [row["object"], row["ns"], row["in_manifest"],
+                         row["verdict"]]
+                if live_ran:
+                    lv = row.get("live", "")
+                    cells.append(f"[{_LIVE_STYLE.get(lv, 'dim')}]{lv}[/]")
+                cells += [sev_cell, row["rules"] or "—"]
+                t.add_row(*cells)
             console.print(t)
         else:
+            live_h = f"{'LIVE':<5} " if live_ran else ""
             print(f"    {'OBJETO':<44} {'NS':<18} {'MANIF':<5} "
-                  f"{'APPLY':<11} {'SEV':<8} REGLA")
+                  f"{'APPLY':<11} {live_h}{'SEV':<8} REGLA")
             for row in rows:
+                lv = (f"{row.get('live',''):<5} " if live_ran else "")
                 print(f"    {row['object']:<44.44} {row['ns']:<18.18} "
                       f"{row['in_manifest']:<5} {row['verdict']:<11} "
-                      f"{row['severity'] or 'OK':<8} {row['rules'] or '-'}")
+                      f"{lv}{row['severity'] or 'OK':<8} "
+                      f"{row['rules'] or '-'}")
 
     # ── Comparación 2: manifiesto actual vs release previo ────────────
     pdiff = r.get("prev_manifest_diff")
@@ -1439,6 +1835,56 @@ def print_result(r: Dict):
             f"{h2} sin manifiesto previo "
             f"({r.get('prev_release_error', 'sin docs')}).")
 
+    # ── Comparación 3: manifiesto vs estado vivo del cluster ──
+    live = r.get("live_diff")
+    if live:
+        t = live.get("target") or {}
+        tgt = (f"{t.get('cluster', '?')} @ {t.get('location', '?')} "
+               f"({t.get('project', '?')})" if t.get("resolved")
+               else "no resuelto")
+        h3 = (f"  Comparación 3 — manifiesto vs cluster vivo "
+              f"({tgt}, origen: {t.get('source', '—')}):")
+        if console:
+            console.print(f"  [bold cyan]{h3.strip()}[/]")
+        else:
+            print(h3)
+        if live.get("error"):
+            msg = f"    [yellow]⚠ {live['error']}[/]"
+            (console.print if console else print)(
+                msg if console else f"    ! {live['error']}")
+        else:
+            st = live.get("stats", {})
+            line = (f"    {st.get('same', 0)} coincide · "
+                    f"{st.get('changed', 0)} difiere · "
+                    f"{st.get('missing', 0)} ausente · "
+                    f"{st.get('error', 0)} sin verificar")
+            (console.print if console else print)(line)
+            for row in live.get("rows", []):
+                if row["state"] == "same":
+                    continue
+                mark = _LIVE_STATE_MARK.get(row["state"], "?")
+                style = {"changed": "yellow", "missing": "red",
+                         "error": "dim"}.get(row["state"], "")
+                det = f" — {row['detail']}" if row.get("detail") else ""
+                if row["state"] == "changed" and row.get("fields"):
+                    det = ""
+                if console:
+                    console.print(f"    [{style}]{mark} {row['object']}"
+                                  f"{det}[/]")
+                    for f_ in row.get("fields", [])[:6]:
+                        console.print(
+                            f"        [dim]{f_['path']}: "
+                            f"{f_['manifest']} → {f_['apply']}[/]")
+                    if len(row.get("fields", [])) > 6:
+                        console.print(
+                            f"        [dim]…{len(row['fields']) - 6} "
+                            f"campo(s) más[/]")
+                else:
+                    print(f"    {mark} {row['object']}{det}")
+                    for f_ in row.get("fields", [])[:6]:
+                        print(f"        {f_['path']}: {f_['manifest']} -> "
+                              f"{f_['apply']}")
+
     if other_findings:
         for f in sorted(other_findings,
                         key=lambda x: SEV_ORDER.get(x["severity"], 9)):
@@ -1470,7 +1916,7 @@ def print_summary(results: List[Dict], min_sev: str):
     if console:
         t = Table(title="Resumen — Manifest Drift Audit")
         for col in ("Pipeline", "Release", "Estado", "Objetos", "Configured",
-                    "Missing-Ann", "Def-Diff", "Severidad"):
+                    "Missing-Ann", "Def-Diff", "Live", "Severidad"):
             t.add_column(col)
         for r in rows:
             d = r.get("def_release_diff") or {}
@@ -1487,6 +1933,7 @@ def print_summary(results: List[Dict], min_sev: str):
                 str(r["apply_counts"]["configured"]),
                 str(_missing_ann_count(r)),
                 "Sí" if diff_has_changes(d) else "—",
+                _live_summary_cell(r),
                 sev_cell,
             )
         console.print(t)
@@ -1500,6 +1947,25 @@ def print_summary(results: List[Dict], min_sev: str):
 def _missing_ann_count(r: Dict) -> int:
     return sum(1 for f in r.get("findings", [])
                if f["rule"] == "NOT_MANAGED_BY_APPLY")
+
+
+def _live_summary_cell(r: Dict) -> str:
+    """Resumen compacto del live-diff para la tabla resumen:
+    '3~ 1✗' (difiere/ausente), '✓' si todo coincide, '—' si no corrió."""
+    live = r.get("live_diff")
+    if not live:
+        return "—"
+    if live.get("error"):
+        return "[dim]⚠[/]"
+    st = live.get("stats", {})
+    parts = []
+    if st.get("missing"):
+        parts.append(f"[bold red]{st['missing']}✗[/]")
+    if st.get("changed"):
+        parts.append(f"[yellow]{st['changed']}~[/]")
+    if st.get("error"):
+        parts.append(f"[dim]{st['error']}?[/]")
+    return " ".join(parts) if parts else "[green]✓[/]"
 
 
 def export_results(results: List[Dict], fmt: str,
@@ -1559,6 +2025,25 @@ _SEV_CSS = {"CRITICAL": "#7f1d1d", "HIGH": "#b91c1c", "MEDIUM": "#b45309",
 
 def _esc(s) -> str:
     return _html.escape(str(s if s is not None else ""))
+
+
+def _live_summary_html(r: Dict) -> str:
+    """Versión HTML de _live_summary_cell."""
+    live = r.get("live_diff")
+    if not live:
+        return "—"
+    if live.get("error"):
+        return f"<span class='warn' title='{_esc(live['error'])}'>⚠</span>"
+    st = live.get("stats", {})
+    parts = []
+    if st.get("missing"):
+        parts.append(f"<span style='color:#b91c1c;font-weight:700'>"
+                     f"{st['missing']}✗</span>")
+    if st.get("changed"):
+        parts.append(f"<span class='warn'>{st['changed']}~</span>")
+    if st.get("error"):
+        parts.append(f"<span class='small'>{st['error']}?</span>")
+    return " ".join(parts) if parts else "<span class='ok'>✓</span>"
 
 
 def _azdo_urls(org: str, project: str, r: Dict) -> Dict[str, str]:
@@ -1626,7 +2111,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:11.5px}
     parts.append("<h2>Resumen por pipeline</h2><table><tr>"
                  "<th>Pipeline</th><th>Release</th><th>Estado</th>"
                  "<th>Objetos</th><th>Apply</th><th>Def-Diff</th>"
-                 "<th>Severidad</th><th>Findings</th></tr>")
+                 "<th>Live</th><th>Severidad</th><th>Findings</th></tr>")
     for r in sorted(analyzed, key=lambda x: SEV_ORDER.get(
             x.get("severity", "NONE"), 9)):
         counts = r.get("apply_counts", {})
@@ -1658,6 +2143,7 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:11.5px}
             f"<td>{e(r.get('manifest_objects', 0))}</td>"
             f"<td>{e(apply_txt)}</td>"
             f"<td>{'Sí' if diff_has_changes(d) else '—'}</td>"
+            f"<td>{_live_summary_html(r)}</td>"
             f"<td>{badge}</td><td>{findings_n}</td></tr>")
     parts.append("</table>")
 
@@ -1768,19 +2254,30 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:11.5px}
             parts.append("</div>")
 
         rows, other = build_object_rows(r)
+        live_ran = bool(r.get("live_diff"))
         if rows:
-            parts.append("<table><tr><th>Objeto</th><th>Namespace</th>"
-                         "<th>Manifiesto</th><th>Apply</th><th>Severidad</th>"
-                         "<th>Regla</th></tr>")
+            _LIVE_HTML = {
+                "✓": "<span class='ok'>✓</span>",
+                "~": "<span class='warn'>~</span>",
+                "✗": "<span style='color:#b91c1c;font-weight:700'>✗</span>",
+                "?": "<span class='small'>?</span>",
+            }
+            live_th = "<th>Live</th>" if live_ran else ""
+            parts.append(f"<table><tr><th>Objeto</th><th>Namespace</th>"
+                         f"<th>Manifiesto</th><th>Apply</th>{live_th}"
+                         f"<th>Severidad</th><th>Regla</th></tr>")
             for row in rows:
                 sev_r = row["severity"]
                 cell = (f'<span class="badge" style="background:{_SEV_CSS[sev_r]}">'
                         f"{sev_r}</span>" if sev_r
                         else '<span class="ok">OK</span>')
+                live_td = (f"<td>{_LIVE_HTML.get(row.get('live',''), '—')}</td>"
+                           if live_ran else "")
                 parts.append(
                     f"<tr><td>{e(row['object'])}</td><td>{e(row['ns'])}</td>"
                     f"<td>{e(row['in_manifest'])}</td><td>{e(row['verdict'])}</td>"
-                    f"<td>{cell}</td><td>{e(row['rules'] or '—')}</td></tr>")
+                    f"{live_td}<td>{cell}</td>"
+                    f"<td>{e(row['rules'] or '—')}</td></tr>")
             parts.append("</table>")
 
         # ── Comparación 2: manifiesto actual vs release previo ────────
@@ -1819,6 +2316,53 @@ code{background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:11.5px}
                     f"<br>&nbsp;&nbsp;<span class='small'>sin manifiesto "
                     f"previo ({e(r.get('prev_release_error', 'sin docs'))})"
                     f"</span>")
+            parts.append("</div>")
+
+        # ── Comparación 3: manifiesto vs cluster vivo ────────────────
+        live = r.get("live_diff")
+        if live:
+            t = live.get("target") or {}
+            tgt = (f"{e(t.get('cluster', '?'))} @ {e(t.get('location', '?'))} "
+                   f"({e(t.get('project', '?'))})" if t.get("resolved")
+                   else "no resuelto")
+            parts.append(
+                "<div class='meta'><b>Comparación 3 — manifiesto vs "
+                f"cluster vivo:</b> <code>{tgt}</code> "
+                f"<span class='small'>(origen: {e(t.get('source', '—'))})"
+                f"</span>")
+            if live.get("error"):
+                parts.append(f"<br>&nbsp;&nbsp;<span class='warn'>⚠ "
+                             f"{e(live['error'])}</span>")
+            else:
+                st = live.get("stats", {})
+                parts.append(
+                    f"<br>&nbsp;&nbsp;{e(st.get('same', 0))} coincide · "
+                    f"{e(st.get('changed', 0))} difiere · "
+                    f"{e(st.get('missing', 0))} ausente · "
+                    f"{e(st.get('error', 0))} sin verificar")
+                for row in live.get("rows", []):
+                    if row["state"] == "same":
+                        continue
+                    mark = _LIVE_STATE_MARK.get(row["state"], "?")
+                    cls = {"changed": "warn", "missing": "warn"}.get(
+                        row["state"], "small")
+                    det = (f" — {e(row['detail'])}" if row.get("detail")
+                           and row["state"] != "changed" else "")
+                    if row["state"] == "changed" and row.get("fields"):
+                        diff_pre = "\n".join(
+                            f"{f_['path']}: {f_['manifest']} → {f_['apply']}"
+                            for f_ in row["fields"])
+                        parts.append(
+                            f"<br>&nbsp;&nbsp;<details><summary>"
+                            f"<span class='{cls}'>{mark} "
+                            f"<code>{e(row['object'])}</code> difiere"
+                            f"</span></summary><pre class='small'>"
+                            f"{e(diff_pre)}</pre></details>")
+                    else:
+                        parts.append(
+                            f"<br>&nbsp;&nbsp;<span class='{cls}'>"
+                            f"{mark} <code>{e(row['object'])}</code>"
+                            f"{det}</span>")
             parts.append("</div>")
 
         if other:
@@ -1864,7 +2408,8 @@ def main() -> int:
     if console:
         console.print(f"[bold cyan]Auditoría Manifest Drift[/] — {org}/{project} "
                       f"— stage '{args.stage_name}'"
-                      + (" — prev-release ON" if args.prev_release else ""))
+                      + (" — prev-release ON" if args.prev_release else "")
+                      + (" — live-diff ON" if args.live_diff else ""))
 
     numeric = selector_all_numeric(args.definition_ids)
     if numeric:

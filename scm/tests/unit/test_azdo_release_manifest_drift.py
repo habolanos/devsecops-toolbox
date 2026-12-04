@@ -1126,3 +1126,262 @@ class TestAppliedDiffConsoleAndHtml:
         assert "Secret/sec" in out
         assert "spec.replicas" in out
         assert "difiere" in out
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# LIVE DIFF — manifiesto vs estado vivo del cluster
+# ═══════════════════════════════════════════════════════════════════════════
+
+from scm.azdo.azdo_release_manifest_drift import (
+    analyze_live_diff,
+    detect_cluster_hints,
+    kubectl_get_live,
+    live_diff_findings,
+    resolve_live_target,
+    run_live_diff,
+)
+
+
+def _args(**over):
+    import types
+    ns = types.SimpleNamespace(live_diff=True, live_cluster="",
+                               live_location="", live_project="",
+                               live_timeout=30)
+    for k, v in over.items():
+        setattr(ns, k, v)
+    return ns
+
+
+class TestDetectClusterHints:
+    def test_get_credentials_line(self):
+        logs = {"kubectl apply":
+                "gcloud container clusters get-credentials gke-eu "
+                "--zone=europe-west1-b --project=proj-1\n"}
+        h = detect_cluster_hints(logs)
+        assert h == {"cluster": "gke-eu", "location": "europe-west1-b",
+                     "project": "proj-1"}
+
+    def test_gke_context_name(self):
+        logs = {"t": 'Switched to context "gke_p1_us-central1_clu-x".'}
+        h = detect_cluster_hints(logs)
+        assert h["project"] == "p1"
+        assert h["location"] == "us-central1"
+        assert h["cluster"] == "clu-x"
+
+    def test_empty(self):
+        assert detect_cluster_hints({}) == {}
+        assert detect_cluster_hints({"a": "no hints"}) == {}
+
+
+class TestResolveLiveTarget:
+    def test_args_win(self):
+        a = _args(live_cluster="c1", live_location="us-east1",
+                  live_project="p1")
+        t = resolve_live_target(a, {}, {})
+        assert t["resolved"] and t["cluster"] == "c1"
+        assert "args" in t["source"]
+
+    def test_logs_fill_gaps(self):
+        logs = {"t": "gcloud container clusters get-credentials c2 "
+                     "--zone=z1 --project=p2"}
+        t = resolve_live_target(_args(), logs, {})
+        assert t["resolved"]
+        assert t["cluster"] == "c2" and t["project"] == "p2"
+        assert "logs" in t["source"]
+
+    def test_config_fallback(self):
+        cfg = {"gcp": {"project_id": "pc",
+                       "kubernetes": {"cluster_name": "cc",
+                                      "cluster_region": "rc"}}}
+        t = resolve_live_target(_args(), {}, cfg)
+        assert t["resolved"]
+        assert t["cluster"] == "cc" and t["location"] == "rc"
+        assert "config" in t["source"]
+
+    def test_unresolved_without_anything(self, monkeypatch):
+        import scm.azdo.azdo_release_manifest_drift as m
+        monkeypatch.setattr(m, "gcloud_default_project", lambda *a: "")
+        monkeypatch.setattr(m, "gcloud_find_single_cluster",
+                            lambda *a, **k: {})
+        t = resolve_live_target(_args(), {}, {})
+        assert not t["resolved"]
+
+    def test_gcloud_single_cluster_autodetect(self, monkeypatch):
+        import scm.azdo.azdo_release_manifest_drift as m
+        monkeypatch.setattr(m, "gcloud_find_single_cluster",
+                            lambda *a, **k: {"cluster": "solo",
+                                             "location": "us-west1"})
+        t = resolve_live_target(_args(live_project="pp"), {}, {})
+        assert t["resolved"] and t["cluster"] == "solo"
+
+
+class TestKubectlGetLive:
+    def test_parses_object(self, monkeypatch):
+        import scm.azdo.azdo_release_manifest_drift as m
+        monkeypatch.setattr(m, "_kubectl",
+                            lambda a, e, t: ("apiVersion: v1\nkind: Pod\n"
+                                             "metadata:\n  name: p\n", ""))
+        obj, err = kubectl_get_live("ctx", {}, "Pod", "p", "ns", 10)
+        assert err == "" and obj["kind"] == "Pod"
+
+    def test_notfound(self, monkeypatch):
+        import scm.azdo.azdo_release_manifest_drift as m
+        calls = []
+
+        def fake(a, e, t):
+            calls.append(a)
+            return "", "NOTFOUND"
+
+        monkeypatch.setattr(m, "_kubectl", fake)
+        obj, err = kubectl_get_live("ctx", {}, "Deployment", "d", "", 10)
+        assert obj is None and err == "NOTFOUND"
+        # sin namespace → reintenta con field-selector en todos los ns
+        assert any("--field-selector" in c for c in calls)
+
+    def test_all_namespaces_fallback(self, monkeypatch):
+        import scm.azdo.azdo_release_manifest_drift as m
+
+        def fake(a, e, t):
+            if "--field-selector" in a:
+                return ('{"items": [{"kind": "Deployment", '
+                        '"metadata": {"name": "d"}}]}'), ""
+            return "", "NOTFOUND"
+
+        monkeypatch.setattr(m, "_kubectl", fake)
+        obj, err = kubectl_get_live("ctx", {}, "Deployment", "d", "", 10)
+        assert err == "" and obj["metadata"]["name"] == "d"
+
+
+class TestAnalyzeLiveDiff:
+    def _objects(self):
+        return parse_manifest_objects([
+            _DEPLOY_MAN_YAML,
+            _SECRET_RES_YAML,
+        ])
+
+    def test_same_changed_missing(self, monkeypatch):
+        import scm.azdo.azdo_release_manifest_drift as m
+        live_deploy = ("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n"
+                       "  name: web\n  namespace: ns\n  annotations:\n"
+                       "    kubectl.kubernetes.io/last-applied-configuration: '{x}'\n"
+                       "spec:\n  replicas: 5\n")
+
+        def fake(ctx, env, kind, name, ns, timeout):
+            if kind == "Deployment":
+                import yaml as _y
+                return _y.safe_load(live_deploy), ""
+            return None, "NOTFOUND"
+
+        monkeypatch.setattr(m, "kubectl_get_live", fake)
+        d = analyze_live_diff(self._objects(), {}, "ctx", 10)
+        st = {r["key"]: r["state"] for r in d["rows"]}
+        assert st["deployment/ns/web"] == "changed"
+        assert st["secret/ns/sec"] == "missing"
+        assert d["stats"]["changed"] == 1 and d["stats"]["missing"] == 1
+        row = next(r for r in d["rows"] if r["state"] == "changed")
+        assert row["replicas_only"] is True
+        assert row["managed"] is True
+
+
+class TestLiveDiffFindings:
+    def test_all_rules(self):
+        live = {"error": "", "rows": [
+            {"key": "k1", "object": "Deployment/web", "state": "missing",
+             "detail": "x", "fields": [], "managed": None,
+             "source": "manifest"},
+            {"key": "k2", "object": "Service/svc", "state": "changed",
+             "detail": "", "managed": False,
+             "fields": [{"path": "spec.ports", "manifest": "80",
+                         "apply": "8080"}], "source": "manifest"},
+            {"key": "k3", "object": "Job/j", "state": "error",
+             "detail": "timeout", "fields": [], "managed": None,
+             "source": "manifest"},
+            {"key": "k4", "object": "Secret/s", "state": "missing",
+             "detail": "", "fields": [], "managed": None,
+             "source": "apply"},
+        ]}
+        fs = live_diff_findings(live)
+        rules = {f["rule"] for f in fs}
+        assert "LIVE_MISSING" in rules
+        assert "LIVE_SPEC_DIFFERS" in rules
+        assert "LIVE_CHECK_ERROR" in rules
+        assert "LIVE_EXTRA_GONE" in rules
+        assert "LIVE_NOT_MANAGED" in rules
+        sev = {f["rule"]: f["severity"] for f in fs}
+        assert sev["LIVE_MISSING"] == "HIGH"
+        assert sev["LIVE_SPEC_DIFFERS"] == "MEDIUM"
+        assert sev["LIVE_EXTRA_GONE"] == "LOW"
+
+    def test_error_result(self):
+        fs = live_diff_findings({"error": "kubectl no encontrado"})
+        assert fs[0]["rule"] == "LIVE_UNAVAILABLE"
+        assert fs[0]["severity"] == "INFO"
+
+
+class TestRunLiveDiff:
+    def test_unresolved_cluster(self, monkeypatch):
+        import scm.azdo.azdo_release_manifest_drift as m
+        monkeypatch.setattr(m, "gcloud_default_project", lambda *a: "")
+        monkeypatch.setattr(m, "gcloud_find_single_cluster",
+                            lambda *a, **k: {})
+        monkeypatch.setattr(m.shutil, "which", lambda t: "/bin/" + t)
+        objects = parse_manifest_objects([_DEPLOY_MAN_YAML])
+        r = run_live_diff(objects, {}, _args())
+        assert r["error"]
+        assert "no resuelto" in r["error"]
+
+    def test_missing_kubectl(self, monkeypatch):
+        import scm.azdo.azdo_release_manifest_drift as m
+        monkeypatch.setattr(m.shutil, "which", lambda t: None)
+        objects = parse_manifest_objects([_DEPLOY_MAN_YAML])
+        r = run_live_diff(objects, {}, _args())
+        assert "no encontrado" in r["error"]
+
+
+class TestLiveDiffReport:
+    def _live_result(self):
+        objects = {k: {kk: o[kk] for kk in ("kind", "namespace", "name")}
+                   for k, o in parse_manifest_objects(
+                       [_DEPLOY_MAN_YAML]).items()}
+        live = {"enabled": True, "resolved": True, "error": "",
+                "target": {"project": "p", "cluster": "c",
+                           "location": "us-central1", "source": "logs",
+                           "resolved": True},
+                "stats": {"same": 0, "changed": 1, "missing": 0,
+                          "error": 0},
+                "rows": [{"key": "deployment/ns/web",
+                          "object": "Deployment/web", "ns": "ns",
+                          "state": "changed",
+                          "fields": [{"path": "spec.replicas",
+                                      "manifest": "2", "apply": "5"}],
+                          "detail": "", "managed": True,
+                          "replicas_only": True, "source": "manifest"}]}
+        return _result(
+            objects=objects, manifest_objects=1,
+            live_diff=live,
+            findings=[{"severity": "LOW", "rule": "LIVE_REPLICAS_DIFF",
+                       "object": "Deployment/web",
+                       "key": "deployment/ns/web", "detail": "x"}],
+            severity="LOW")
+
+    def test_rows_have_live_column(self):
+        rows, _ = build_object_rows(self._live_result())
+        assert rows[0]["live"] == "~"
+
+    def test_print_result_comp3(self, capsys):
+        import scm.azdo.azdo_release_manifest_drift as m
+        m.print_result(self._live_result())
+        out = capsys.readouterr().out
+        assert "Comparación 3" in out
+        assert "cluster vivo" in out
+
+    def test_html_comp3(self):
+        out = build_html_report([self._live_result()])
+        assert "Comparación 3" in out
+        assert "Live" in out
+        assert "spec.replicas" in out
+
+    def test_summary_cell(self):
+        import scm.azdo.azdo_release_manifest_drift as m
+        assert "~" in m._live_summary_cell(self._live_result())
+        assert m._live_summary_cell(_result()) == "—"
