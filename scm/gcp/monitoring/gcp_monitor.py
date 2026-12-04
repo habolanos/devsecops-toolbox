@@ -59,6 +59,17 @@ except ImportError:
     def format_percentage(value):
         return "N/A"
 
+# Importar enriquecimiento Shift-Left (opt-in vía --shift-left)
+try:
+    from gke_shiftleft_enrichment import (
+        enrich_project_shiftleft,
+        SHIFTLEFT_ENRICHMENT_AVAILABLE
+    )
+except ImportError:
+    SHIFTLEFT_ENRICHMENT_AVAILABLE = False
+    def enrich_project_shiftleft(*args, **kwargs):
+        return {}
+
 # --- Directorio de salida centralizado (DEVSECOPS_OUTPUT_DIR) ---
 try:
     from utils import (get_output_dir, gke_kube_env, gke_context_name,
@@ -150,7 +161,7 @@ try:
 except ImportError:
     RICH_AVAILABLE = False
 
-__version__ = "1.9.0"
+__version__ = "1.9.1"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # MAPEO DE TIPOS DE MÁQUINA A ESPECIFICACIONES
@@ -2217,6 +2228,94 @@ def create_gke_restarts_table(rows: List[tuple]) -> Table:
     return table
 
 
+def print_shiftleft_report(all_data: Dict[str, Dict[str, Any]], console,
+                           logger=None) -> None:
+    """Imprime las tablas del enriquecimiento Shift-Left (--shift-left).
+
+    Reusa los datos ya recolectados por enrich_project_shiftleft:
+    salud por cluster (score, severidad de pods, eficiencia vs requests),
+    hotspots críticos, eventos Warning y errores de Cloud Logging.
+    """
+    summary = Table(
+        title="🧪 Shift-Left: salud de pods por cluster",
+        box=box.ROUNDED)
+    summary.add_column("PROYECTO", style="magenta")
+    summary.add_column("CLUSTER", style="cyan")
+    summary.add_column("SCORE", justify="center")
+    summary.add_column("PODS", justify="right", style="blue")
+    summary.add_column("OK", justify="right", style="green")
+    summary.add_column("ALERTA", justify="right", style="yellow")
+    summary.add_column("CRÍTICO", justify="right", style="red")
+    summary.add_column("RESTARTS", justify="right", style="red")
+    summary.add_column("EFIC CPU", justify="right")
+    summary.add_column("EFIC MEM", justify="right")
+
+    hotspots = []
+    total_events = 0
+    total_logs = 0
+    recommendations = []
+    any_cluster = False
+
+    for project_id, data in (all_data or {}).items():
+        sl = data.get('shift_left') or {}
+        total_logs += len(sl.get('error_logs') or [])
+        recommendations.extend(sl.get('recommendations') or [])
+        for cname, cdata in (sl.get('clusters') or {}).items():
+            ph = cdata.get('pod_health') or {}
+            events = cdata.get('events') or []
+            total_events += len(events)
+            any_cluster = True
+            score = ph.get('health_score', 'N/D')
+            score_fmt = (f"[red]{score}[/]" if isinstance(score, int) and score < 60
+                         else f"[yellow]{score}[/]" if isinstance(score, int) and score < 90
+                         else f"[green]{score}[/]")
+            eff_cpu = ph.get('cpu_eff')
+            eff_mem = ph.get('mem_eff')
+            summary.add_row(
+                project_id, cname, score_fmt,
+                str(ph.get('pods', 0)), str(ph.get('healthy', 0)),
+                str(ph.get('warning', 0)), str(ph.get('critical', 0)),
+                str(ph.get('restarts', 0)),
+                f"{eff_cpu}%" if eff_cpu is not None else "N/D",
+                f"{eff_mem}%" if eff_mem is not None else "N/D")
+            for row in (ph.get('rows') or []):
+                if row.get('severity') == 'critical':
+                    hotspots.append((project_id, cname, row))
+
+    if not any_cluster and not total_logs:
+        console.print("[dim]Shift-left: sin clusters GKE ni errores recolectados.[/]")
+        return
+
+    console.print()
+    console.print(summary)
+
+    if hotspots:
+        hotspots.sort(key=lambda item: -item[2].get('restarts', 0))
+        hot = Table(
+            title=f"🔥 Pods críticos ({len(hotspots)})",
+            box=box.ROUNDED)
+        hot.add_column("PROYECTO", style="magenta")
+        hot.add_column("CLUSTER", style="cyan")
+        hot.add_column("POD", style="white")
+        hot.add_column("RAZÓN", style="red")
+        hot.add_column("RESTARTS", justify="right", style="red")
+        for project_id, cname, row in hotspots[:15]:
+            hot.add_row(project_id, cname, row.get('name', '?'),
+                        row.get('reason', '?'), str(row.get('restarts', 0)))
+        console.print()
+        console.print(hot)
+
+    console.print()
+    console.print(
+        f"[bold cyan]📋 Señales Shift-Left:[/] "
+        f"{total_events} evento(s) Warning · "
+        f"{total_logs} error(es) en Cloud Logging")
+    for rec in recommendations[:6]:
+        console.print(
+            f"  [yellow]• {rec.get('service', '?')}[/] — "
+            f"{rec.get('why', '')} [dim]({rec.get('correct', '')})[/]")
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # PLAN DE TRABAJO (work planning) — hallazgos accionables
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2361,6 +2460,43 @@ def collect_work_items(all_data: Dict[str, Dict[str, Any]],
                         "INFO", "GKE Deploy", project_id, ref,
                         "Escalado a 0 réplicas",
                         "Verificar si el scale-down es intencional"))
+
+        # Shift-Left — pods críticos, eficiencia y errores (opt-in --shift-left)
+        sl = data.get('shift_left') or {}
+        sl_hours = sl.get('hours', 6)
+        for cname, cdata in (sl.get('clusters') or {}).items():
+            ph = cdata.get('pod_health') or {}
+            crit = ph.get('critical', 0)
+            warn = ph.get('warning', 0)
+            if crit:
+                items.append(_work_item(
+                    "CRÍTICO", "GKE Pods", project_id, cname,
+                    f"{crit} pod(s) críticos (CrashLoopBackOff/OOMKilled/etc.)",
+                    "Revisar logs del pod y corregir causa raíz"))
+            elif warn:
+                items.append(_work_item(
+                    "MEDIO", "GKE Pods", project_id, cname,
+                    f"{warn} pod(s) en alerta",
+                    "Monitorear pods con estados transitorios o restarts"))
+            eff_flags = [
+                f"CPU {ph['cpu_eff']}%" if ph.get('cpu_eff') is not None
+                and ph['cpu_eff'] < 30 else None,
+                f"MEM {ph['mem_eff']}%" if ph.get('mem_eff') is not None
+                and ph['mem_eff'] < 50 else None,
+            ]
+            eff_flags = [f for f in eff_flags if f]
+            if eff_flags:
+                items.append(_work_item(
+                    "INFO", "GKE FinOps", project_id, cname,
+                    f"Requests sobredimensionados ({' / '.join(eff_flags)})",
+                    "Rightsizing de requests tras validar varios días"))
+        n_logs = len(sl.get('error_logs') or [])
+        if n_logs:
+            items.append(_work_item(
+                "MEDIO", "Cloud Logging", project_id,
+                f"k8s_container (últimas {sl_hours}h)",
+                f"{n_logs} entradas con severity>=ERROR",
+                "Revisar errores de aplicación y permisos en logs"))
 
     items.sort(key=lambda i: (_SEVERITY_ORDER.get(i['severity'], 9),
                               i['project'], i['area'], i['resource']))
@@ -3009,6 +3145,23 @@ def get_args():
         default=6,
         help="Número máximo de workers para ejecución paralela (default: 6)"
     )
+    parser.add_argument(
+        "--shift-left",
+        action="store_true",
+        help="Enriquecimiento Shift-Left: severidad por pod, eventos Warning, errores de Cloud Logging y recomendaciones del catálogo"
+    )
+    parser.add_argument(
+        "--shift-left-hours",
+        type=int,
+        default=6,
+        help="Ventana de errores de Cloud Logging en horas (default: 6)"
+    )
+    parser.add_argument(
+        "--namespace",
+        type=str,
+        default=None,
+        help="Filtra pods, eventos y errores del enriquecimiento --shift-left por namespace"
+    )
     return parser.parse_args()
 
 
@@ -3061,7 +3214,12 @@ def main() -> int:
     debug = args.debug
     use_parallel = args.parallel and not args.no_parallel
     max_workers = args.max_workers
-    
+    shift_left_enabled = args.shift_left
+    if shift_left_enabled and not SHIFTLEFT_ENRICHMENT_AVAILABLE:
+        print("⚠️  --shift-left: módulo gke_shiftleft_enrichment no disponible; "
+              "se omite el enriquecimiento.")
+        shift_left_enabled = False
+
     # Inicializar logger
     outcome_dir = str(get_output_dir("outcome"))
     logger, log_file = setup_logger(project_ids[0], outcome_dir)
@@ -3164,6 +3322,20 @@ def main() -> int:
                             sql_db_counts[iname] = "N/A"
             data['sql_db_counts'] = sql_db_counts
 
+            # Enriquecimiento Shift-Left (opt-in): severidad por pod,
+            # eventos Warning, errores de Cloud Logging y recomendaciones.
+            if shift_left_enabled:
+                try:
+                    data['shift_left'] = enrich_project_shiftleft(
+                        project_id, data.get('gke_clusters', []),
+                        namespace=args.namespace,
+                        hours=args.shift_left_hours,
+                        debug=debug, logger=logger)
+                except Exception as e:
+                    logger.error(f"Error en enriquecimiento shift-left "
+                                 f"de {project_id}: {e}")
+                    data['shift_left'] = {'enabled': True, 'error': str(e)}
+
             return project_id, data
         
         # Procesar proyectos en paralelo si hay múltiples
@@ -3222,6 +3394,9 @@ def main() -> int:
                     work_items = create_consolidated_detailed_tables(all_data, console, logger)
             else:
                 work_items = create_consolidated_detailed_tables(all_data, console, logger)
+
+            if shift_left_enabled:
+                print_shiftleft_report(all_data, console, logger)
         else:
             # Sin Rich no hay tablas detalladas ni enriquecimiento GKE;
             # el plan de trabajo cubre igual los hallazgos de all_data.

@@ -22,6 +22,8 @@ Fecha: 9 de Septiembre de 2026
 Autor: Harold Adrian
 """
 
+import html as _html
+import importlib.util
 import json
 import argparse
 import re
@@ -116,7 +118,101 @@ FIXED_MACHINE_SPECS = {
     'g1-small': {'cpu': 1, 'memory': 1.7},
 }
 
-DASHBOARD_VERSION = '1.7.70'
+DASHBOARD_VERSION = '1.7.72'
+
+# Builder del reporte Shift-Left (opción 26), cargado por ruta — fuente
+# única, mismo patrón que gke_shiftleft_enrichment.
+_SL_DIR = Path(__file__).resolve().parent.parent / 'shift-left'
+_SL_BUILDER_PATH = _SL_DIR / 'shiftleft_dashboard_builder.py'
+_SL_CATALOG_PATH = _SL_DIR / 'observability_catalog.json'
+
+
+def _load_shiftleft_builder():
+    """Carga shiftleft_dashboard_builder.py por ruta (opción 26)."""
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "shiftleft_dashboard_builder", str(_SL_BUILDER_PATH))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:
+        return None
+
+
+_SL_ENV_TOKENS = ('dev', 'qa', 'stg', 'stag', 'prod', 'prd')
+
+
+def _shiftleft_label(project_id: str, cluster_name: str,
+                     used: set) -> str:
+    """Etiqueta corta 'equipo-env' para las tarjetas/pills del reporte
+    embebido (ej. cpl-cs-wms-dev-30112023 → 'cs-wms-dev'). Si colisiona
+    (varios clusters en un proyecto) agrega el último token del cluster.
+    """
+    parts = project_id.split('-')
+    env_idx = next((i for i, p in enumerate(parts)
+                    if p in _SL_ENV_TOKENS), None)
+    if env_idx is not None and env_idx > 1:
+        team = '-'.join(parts[1:env_idx])
+        env = ('stag' if parts[env_idx] in ('stg', 'stag')
+               else 'prod' if parts[env_idx] in ('prod', 'prd')
+               else parts[env_idx])
+        base = f"{team}-{env}"
+    else:
+        base = project_id
+    label = base
+    if label in used:
+        suffix = cluster_name.split('-')[-1] if cluster_name else ''
+        if suffix:
+            label = f"{base}·{suffix}"
+    n = 2
+    while label in used:
+        label = f"{base}·{n}"
+        n += 1
+    used.add(label)
+    return label
+
+
+def build_shiftleft_iframe(json_data: Dict[str, Any]) -> str:
+    """Construye el iframe con el reporte completo de la opción 26
+    (Shift-Left Observability) embebido vía srcdoc.
+
+    Reusa los datos data.<proyecto>.shift_left del JSON exportado
+    (cluster → pod_health = mismo dict analyze_environment del builder)
+    y el propio build_html de la opción 26, por lo que la especificación
+    del reporte embebido es idéntica. Devuelve '' si no hay datos.
+    """
+    analyses: Dict[str, Any] = {}
+    namespace = None
+    used_labels: set = set()
+    projects_data = json_data.get('data', {}) or {}
+    for project_id, pdata in projects_data.items():
+        sl = (pdata or {}).get('shift_left') or {}
+        namespace = namespace or sl.get('namespace')
+        for cname, cinfo in (sl.get('clusters') or {}).items():
+            analysis = (cinfo or {}).get('pod_health')
+            if analysis:
+                label = _shiftleft_label(project_id, cname, used_labels)
+                analyses[label] = analysis
+    if not analyses:
+        return ''
+
+    builder = _load_shiftleft_builder()
+    if builder is None:
+        return ''
+    ns = namespace or 'wms'
+    try:
+        catalog = builder.load_catalog(_SL_CATALOG_PATH, ns)
+        doc = builder.build_html(
+            analyses, catalog, ns,
+            f"GCP Monitor ({len(projects_data)} proyecto(s))")
+    except Exception:
+        return ''
+
+    srcdoc = _html.escape(doc, quote=True)
+    return ('<iframe class="shiftleft-frame" title="Shift-Left '
+            'Observability (opción 26)" '
+            'style="width:100%;min-height:85vh;border:0;border-radius:12px;'
+            f'background:#0b1020" srcdoc="{srcdoc}"></iframe>')
 
 # Tamano de pagina para la paginacion de tablas en el dashboard (JS).
 PAGE_SIZE = 50
@@ -2184,8 +2280,19 @@ def _render_kpis(kpis: Dict[str, Any]) -> str:
     )
 
 
-def _render_tabs() -> str:
-    """Renderiza los botones de navegacion por pestañas y sus contenedores."""
+_SHIFTLEFT_EMPTY_HTML = (
+    '<div style="padding:30px;color:#9aa8c7">Sin datos Shift-Left. '
+    'Ejecute la opción 1 con <b>--shift-left</b> para incluir el reporte '
+    'completo de observabilidad (opción 26) en esta pestaña.</div>'
+)
+
+
+def _render_tabs(static_content: Optional[Dict[str, str]] = None) -> str:
+    """Renderiza los botones de navegacion por pestañas y sus contenedores.
+
+    static_content: HTML estático por tab (no gestionado por el sistema
+    TABS/JS de tablas) — usado por la pestaña Shift-Left (iframe srcdoc).
+    """
     definitions = [
         ('servicios', '📌 Servicios'),
         ('gke', '☸️ Clusters GKE'),
@@ -2197,7 +2304,9 @@ def _render_tabs() -> str:
         ('run', '🚀 Cloud Run'),
         ('pubsub', '📨 Pub/Sub'),
         ('inventario', '📋 Inventario'),
+        ('shiftleft', '🧪 Shift-Left'),
     ]
+    static_content = static_content or {}
 
     buttons = []
     contents = []
@@ -2208,7 +2317,8 @@ def _render_tabs() -> str:
                 active=active, key=key, label=label)
         )
         contents.append(
-            '    <div id="tab-{key}" class="tab-content{active}"></div>'.format(key=key, active=active)
+            '    <div id="tab-{key}" class="tab-content{active}">{inner}</div>'.format(
+                key=key, active=active, inner=static_content.get(key, ''))
         )
 
     return (
@@ -2277,7 +2387,8 @@ def generate_html_dashboard(json_data: Dict[str, Any], output_file: str) -> str:
         _render_header(metadata),
         _render_filters(json_data),
         _render_kpis(kpis),
-        _render_tabs(),
+        _render_tabs({'shiftleft': build_shiftleft_iframe(json_data)
+                      or _SHIFTLEFT_EMPTY_HTML}),
         _HTML_MODAL,
         _HTML_FOOTER_TEMPLATE.format(version=DASHBOARD_VERSION),
         '<script>',

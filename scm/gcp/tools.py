@@ -76,7 +76,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA DEL PROGRAMA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.34"
+__version__ = "1.8.37"
 __author__ = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas GCP"
 
@@ -297,17 +297,18 @@ MULTI_PROJECT_PARAM_SCRIPTS = {
     "gke_deployments_report",
     "gke_monitor_node",
     "event_tracker",
+    "gcp_shift_left_dashboard",
 }
 
 # Definición de las herramientas disponibles (con grupo asignado)
-# Ordenadas por grupo: monitoring(1-2, 24-25), iam(3-5), security(6), database(7-9), network(10-13), kubernetes(14-19), artifacts(20), inventory(22), reports(21)
+# Ordenadas por grupo: monitoring(1-2, 24-26), iam(3-5), security(6), database(7-9), network(10-13), kubernetes(14-19), artifacts(20), inventory(22), reports(21)
 TOOLS = {
     # ══════════ MONITORING (1-2, 24-25) ══════════
     "1": {
         "name": "Monitoreo de Recursos GCP",
         "description": "Monitorea recursos GCP (CPU, memoria, SQL, etc.)",
         "path": "monitoring/gcp_monitor.py",
-        "args": ["--project", "--multi-project"],
+        "args": ["--project", "--multi-project", "--shift-left"],
         "requirements": "monitoring/requirements.txt",
         "group": "monitoring",
         "status": "ready"
@@ -342,6 +343,17 @@ TOOLS = {
         "group": "monitoring",
         "status": "ready",
         "auto_run": {"skip_output": True}
+    },
+    "26": {
+        "name": "Shift-Left Multi-Env Dashboard",
+        "description": "Dashboard consolidado DEV/QA/STG por sistema (WMS/OMS/CSC/TMS): severidad por pod, eventos K8s, errores Cloud Logging, eficiencia vs requests y catálogo de observabilidad",
+        "path": "shift-left/gcp_shift_left_dashboard.py",
+        "args": ["--project", "--multi-project"],
+        "interactive": True,
+        "requirements": None,
+        "group": "monitoring",
+        "status": "ready",
+        "additional_args": ["--config", "scm/config.json"]
     },
     # ══════════ IAM & SECURITY (3-5) ══════════
     "3": {
@@ -681,8 +693,8 @@ TOOLS = {
             "name": "Ejecutar Todos (Checkers)",
             "description": "Ejecuta todos los checkers con proyecto default y output JSON",
             "type": "auto_run",
-            "exclude": ["1", "2", "41"],
-            "reason": "Excluye: Pod Connectivity (requiere deployment), Artifact Registry (requiere CSV), Event Tracker (requiere argumentos interactivos)"
+            "exclude": ["1", "2", "26", "41"],
+            "reason": "Excluye: Pod Connectivity (requiere deployment), Artifact Registry (requiere CSV), Shift-Left Dashboard (requiere sistema/proyectos), Event Tracker (requiere argumentos interactivos)"
         },
         "Q": {
             "name": "Salir",
@@ -1753,6 +1765,31 @@ def run_tool(tool_key: str):
         show_all = input().strip().lower()
         if show_all == "s":
             args.append("--all")
+
+    # Shift-Left opt-in (gcp_monitor): salud de pods, eventos K8s, errores
+    # Cloud Logging, eficiencia vs requests y recomendaciones del catálogo.
+    if "--shift-left" in tool_args:
+        print(f"\n{Colors.BOLD}¿Incluir análisis Shift-Left? (pods, eventos K8s, errores Cloud Logging) (s/n) [n]:{Colors.ENDC} ", end="")
+        sl_choice = input().strip().lower()
+        if sl_choice == "s":
+            args.append("--shift-left")
+            print(f"{Colors.BOLD}Ventana de errores de Cloud Logging — últimas N horas [6]:{Colors.ENDC} ", end="")
+            sl_hours = input().strip()
+            if sl_hours:
+                try:
+                    sl_hv = int(sl_hours)
+                    if sl_hv <= 0:
+                        raise ValueError
+                    args.extend(["--shift-left-hours", str(sl_hv)])
+                    print(f"{Colors.GREEN}Ventana: {sl_hv} horas{Colors.ENDC}")
+                except ValueError:
+                    print(f"{Colors.GREEN}Valor inválido, usando: 6{Colors.ENDC}")
+            print(f"{Colors.BOLD}Namespace a filtrar [todos]:{Colors.ENDC} ", end="")
+            sl_ns = input().strip()
+            if sl_ns:
+                args.extend(["--namespace", sl_ns])
+                print(f"{Colors.GREEN}Namespace: {sl_ns}{Colors.ENDC}")
+            print(f"{Colors.GREEN}✅ Análisis Shift-Left activado{Colors.ENDC}")
     
     if "--output" in tool_args or "-o" in tool_args:
         # Opciones por tool (export_choices/export_default) o las genericas
