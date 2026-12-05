@@ -7,7 +7,7 @@
 
 ## Versión Actual
 
-**`1.9.121`** — 2026-12-05
+**`1.9.122`** — 2026-12-05
 
 ---
 
@@ -15,6 +15,7 @@
 
 | Fecha | Versión | Descripción | Archivos / Scope |
 |-------|---------|-------------|----------------|
+| 2026-12-05 | **1.9.122** | **Opción 44 (azdo): reglas con variable nombrada entran a captura de valores** — violaciones no-`STAGE_VARIABLES` que llevan `variable` (p.ej. `BRANCH_CONFIG`: `branchConfig='develop'` no autorizada) ya no iban directo a "manual" sin opción de fix: ahora se agregan a `pending` y `collect_pending_values` permite capturar el valor (scope env por stage, `g`/`release:<v>` para UNA regla `scope=release` con dedupe, `e` eliminar, `i` manual). Violaciones a nivel pipeline → pending scope release → regla release `update`. Reglas sin variable (p.ej. `SECURITY_SCAN`) siguen manuales. remediator v1.0.5. Tests: +6 (137 módulo) | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-05 | **1.9.121** | **Opción 44 (azdo): captura de valores puede colocar scope release** — en la captura interactiva de pendientes (`collect_pending_values`) el usuario ahora puede elegir scope release por variable: comando **`g`/`global`/`release`** (pide el valor aparte) o sintaxis **`release:<valor>`** en una línea; `rel_scopes` acumula las vars marcadas y `build_actionables` emite UNA sola regla `scope=release` (dedupe por var, `emitted_rel`) en vez de una env-rule por stage. Paridad no-interactiva: `--set VAR=release:valor` hace lo mismo. El scope elegido se conserva en los rebuilds de 'r' (recargar) y 'c' (corregir). remediator v1.0.4. Tests: +3 (131 módulo) | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-05 | **1.9.120** | **Opción 44 (azdo): consolidación env→release exige cobertura de stages** — `simplify_scope_rules` ahora solo colapsa a `scope=release` cuando **todo stage funcional** está cubierto (tiene regla colapsable o ya posee la var env — su copia prevalece sobre release), porque un var release cascada a todos los stages: un stage sin la variable recibiría un valor que hoy no tiene. Stages exentos del requisito: **`SCM Inspection`, `Validator`, `Validador`, `Rollback`** (etapas de infraestructura que pueden tener otro valor o ninguno). Si falta cobertura, las reglas env se conservan y se anota en `manual` ("se conserva scope environment — stage(s) X no tienen la variable"). remediator v1.0.3. Tests: +3 (128 módulo) | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-05 | **1.9.119** | **Opción 54 (azdo): patrón `GSA`/`KSA` en selección** — `_NAME_SECRET_RX` amplía a `PASS|PASSWORD|PWD|TOKEN|API|KEY|USER|GSA|KSA`: vars no-secretas con GSA/KSA en el nombre (service accounts GCP/K8s) se seleccionan en todas las sub-opciones con su valor real. secret_yaml_manager v1.0.15. Tests: 34 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |

@@ -66,7 +66,7 @@ CONFIG_FILE = SCM_ROOT / "config.json"
 DEFAULT_STAGE = "SCM Inspection"
 DEFAULT_PENDING_VALUE = "TBD"
 
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 __author__ = "Harold Adrian"
 
 console = Console()
@@ -688,6 +688,39 @@ def build_actionables(definition: dict, violations: list,
             continue
 
         if rule_name != "STAGE_VARIABLES":
+            named = [x.strip() for x in var_field.split(",") if x.strip()]
+            if named:
+                # Violación sobre variable(s) concreta(s) (p.ej.
+                # BRANCH_CONFIG: branchConfig con valor no autorizado):
+                # la variable entra al ciclo de captura — valor env o
+                # scope release ('g'/'release:<v>'), eliminarla ('e') o
+                # dejarla manual ('i').
+                if env_name and env_name != "(nivel pipeline)":
+                    scope, stage = "environment", env_name
+                else:
+                    scope, stage = "release", ""
+                for var in named:
+                    if var in removes:
+                        add_rule(var, stage, scope, "remove",
+                                 note="eliminada a petición")
+                    elif var in values:
+                        if scope == "release":
+                            if var in emitted_rel:
+                                continue
+                            emitted_rel.add(var)
+                            add_rule(var, "", "release", "update",
+                                     values[var],
+                                     secret=var in secret_vars,
+                                     note="valor definido por usuario")
+                        else:
+                            user_value_rule(var, env_name, "update")
+                    else:
+                        need_value(var, stage, scope)
+                        manual.append(
+                            f"{rule_name} @ {env_name or 'pipeline'} "
+                            f"[{var}]: {detail or reason}"
+                            " — definir valor o revisar a mano")
+                continue
             # Reglas sin accionable automático (p.ej. SECURITY_SCAN → mover
             # script inline a archivo) — se reportan como manuales para
             # que no se descarten en silencio.

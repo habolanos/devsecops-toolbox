@@ -1350,6 +1350,20 @@ def _parity_v(env, var, src):
               detail=f"El stage '{env}' no define: {var} (de {src})")
 
 
+def _def_with_stages():
+    """Definición como la del caso real: branchConfig con valor no
+    autorizado en Develop/QA/Staging + stages exentos."""
+    return {"environments": [
+        {"name": "Develop", "variables": {
+            "branchConfig": {"value": "develop"}}},
+        {"name": "QA", "variables": {
+            "branchConfig": {"value": "QA"}}},
+        {"name": "Staging", "variables": {
+            "branchConfig": {"value": "release"}}},
+        {"name": "SCM Inspection", "variables": {}},
+        {"name": "Validador", "variables": {}}]}
+
+
 class TestSimplifyScopeRules:
     def test_same_value_collapses_to_release(self):
         definition = {"environments": [
@@ -1547,6 +1561,86 @@ class TestSimplifyScopeRules:
             actionables, prompt_fn=lambda p: "release:abc",
             rel_scopes=rel_scopes)
         assert values["tk"] == "abc" and rel_scopes == {"tk"}
+
+    def test_named_var_rule_goes_pending_not_silent_manual(self):
+        """BRANCH_CONFIG con variable nombrada → entra a `pending` para
+        captura (no se descarta solo como manual)."""
+        a = rem.build_actionables(_def_with_stages(), [
+            _v("BRANCH_CONFIG", "Develop", "branchConfig",
+               reason="branchConfig='develop' no es una rama autorizada",
+               detail="Ramas autorizadas: - master")])
+        assert a["rules"] == []
+        assert "branchConfig" in a["pending"]
+        assert a["pending"]["branchConfig"]["stages"] == ["Develop"]
+        assert any("branchConfig" in m and "BRANCH_CONFIG" in m
+                   for m in a["manual"])
+
+    def test_named_var_rule_env_value_emits_update(self):
+        """Valor capturado (scope env) → update por stage; sin cobertura
+        total los env-rules no se consolidan."""
+        definition = {"environments": [
+            {"name": "Develop", "variables": {
+                "branchConfig": {"value": "develop"}}},
+            {"name": "QA", "variables": {
+                "branchConfig": {"value": "QA"}}},
+            {"name": "Staging", "variables": {
+                "branchConfig": {"value": "release"}}},
+            {"name": "Production", "variables": {}},
+            {"name": "SCM Inspection", "variables": {}},
+            {"name": "Validador", "variables": {}}]}
+        a = rem.build_actionables(definition, [
+            _v("BRANCH_CONFIG", "Develop", "branchConfig"),
+            _v("BRANCH_CONFIG", "QA", "branchConfig")],
+            values={"branchConfig": "master"})
+        env = [r for r in a["rules"] if r["scope"] == "environment"]
+        # Production no tiene la var ni regla → no colapsa a release
+        assert {r["stage"] for r in env} == {"Develop", "QA"}
+        assert all(r["value"] == "master" for r in env)
+
+    def test_named_var_rule_release_scope_via_rel_scopes(self):
+        """'g'/release:<v> → UNA regla release aunque la violación se
+        repita por stage."""
+        a = rem.build_actionables(_def_with_stages(), [
+            _v("BRANCH_CONFIG", "Develop", "branchConfig"),
+            _v("BRANCH_CONFIG", "QA", "branchConfig"),
+            _v("BRANCH_CONFIG", "Staging", "branchConfig")],
+            values={"branchConfig": "master"},
+            rel_scopes={"branchConfig"})
+        rel = [r for r in a["rules"] if r["scope"] == "release"]
+        assert len(rel) == 1
+        assert rel[0]["name"] == "branchConfig"
+        assert rel[0]["value"] == "master"
+        assert "scope release" in rel[0]["note"]
+
+    def test_named_var_rule_remove(self):
+        """'e' en la captura → regla remove por stage."""
+        a = rem.build_actionables(_def_with_stages(), [
+            _v("BRANCH_CONFIG", "Develop", "branchConfig")],
+            removes={"branchConfig"})
+        assert a["rules"] and a["rules"][0]["action"] == "remove"
+        assert a["rules"][0]["scope"] == "environment"
+
+    def test_named_var_rule_pipeline_level_release_scope(self):
+        """BRANCH_CONFIG a nivel pipeline → pending scope release y,
+        con valor, regla release (dedupe)."""
+        definition = _def_with_stages()
+        definition["variables"] = {"branchConfig": {"value": "release"}}
+        a = rem.build_actionables(definition, [
+            _v("BRANCH_CONFIG", "(nivel pipeline)", "branchConfig")],
+            values={"branchConfig": "master"})
+        assert len(a["rules"]) == 1
+        r = a["rules"][0]
+        assert r["scope"] == "release" and r["action"] == "update"
+        assert r["value"] == "master" and "stage" not in r
+
+    def test_rule_without_variable_stays_manual(self):
+        """Regla sin variable (p.ej. SECURITY_SCAN) → solo manual."""
+        a = rem.build_actionables(_def_with_stages(), [
+            _v("SECURITY_SCAN", "Validador", "",
+               detail="Task: Validador | External command (curl) detected")])
+        assert a["rules"] == [] and a["pending"] == {}
+        assert len(a["manual"]) == 1
+        assert "SECURITY_SCAN" in a["manual"][0]
 
     def test_stage_with_own_env_var_counts_covered(self):
         """Develop ya tiene la var env (env > release, su valor se
