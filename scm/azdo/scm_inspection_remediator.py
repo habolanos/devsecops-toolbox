@@ -66,7 +66,7 @@ CONFIG_FILE = SCM_ROOT / "config.json"
 DEFAULT_STAGE = "SCM Inspection"
 DEFAULT_PENDING_VALUE = "TBD"
 
-__version__ = "1.0.3"
+__version__ = "1.0.4"
 __author__ = "Harold Adrian"
 
 console = Console()
@@ -482,11 +482,14 @@ def _env_mismatch(src_stage: str, dst_stage: str) -> str:
 
 def build_actionables(definition: dict, violations: list,
                       values: dict = None, removes: set = None,
-                      release: dict = None) -> dict:
+                      release: dict = None,
+                      rel_scopes: set = None) -> dict:
     """Convierte violaciones en reglas `update.variables` del template.
 
     Returns {"rules": [...], "manual": [...], "pending": {...}, "summary": [...]}
     `values` permite inyectar valores para variables pendientes.
+    `rel_scopes` = variables de `values` que el usuario pidió a nivel
+    **release** (una sola regla scope=release en vez de una por stage).
     `removes` = set de variables a eliminar (action: remove) donde existan.
     `release` = instancia inspeccionada — sus variables son la fuente real del
     inspector: una variable puede existir solo en el release (snapshot) aunque
@@ -522,6 +525,23 @@ def build_actionables(definition: dict, violations: list,
         return None, None
 
     rules, manual, summary, pending = [], [], [], {}
+    rel_scopes = set(rel_scopes or ())
+    emitted_rel: set = set()          # 1 regla release por var
+
+    def user_value_rule(var, env_name, action):
+        """Valor capturado por el usuario: scope release si lo pidió
+        (una sola regla, dedupe), si no scope environment."""
+        if var in rel_scopes:
+            if var in emitted_rel:
+                return
+            emitted_rel.add(var)
+            add_rule(var, "", "release", "add", values[var],
+                     secret=var in secret_vars,
+                     note="valor definido por usuario (scope release)")
+        else:
+            add_rule(var, env_name, "environment", action,
+                     values[var], secret=var in secret_vars,
+                     note="valor definido por usuario")
 
     def need_value(var, stage, scope):
         p = pending.setdefault(var, {"scope": scope, "stages": []})
@@ -713,9 +733,7 @@ def build_actionables(definition: dict, violations: list,
                              secret=var in secret_vars,
                              note=note)
                 elif var in values:
-                    add_rule(var, env_name, "environment", "add",
-                             values[var], secret=var in secret_vars,
-                             note="valor definido por usuario")
+                    user_value_rule(var, env_name, "add")
                 else:
                     cur = env_vars(env_name).get(var) or {}
                     if cur.get("value") not in (None, ""):
@@ -743,10 +761,7 @@ def build_actionables(definition: dict, violations: list,
                              secret=var in secret_vars,
                              note=note)
                 elif var in values:
-                    add_rule(var, env_name, "environment", "update",
-                             values[var],
-                             secret=var in secret_vars,
-                             note="valor definido por usuario")
+                    user_value_rule(var, env_name, "update")
                 else:
                     need_value(var, env_name, "environment")
                     manual.append(f"{var} @ {env_name}: definir valor "
@@ -768,6 +783,7 @@ def build_actionables(definition: dict, violations: list,
 _REMOVE_CMDS = ("e", "eliminar", "remove", "d", "delete", "r")
 _IGNORE_CMDS = ("i", "ignorar", "s", "skip", "-")
 _SECRET_CMDS = ("k", "secreto", "secret", "lock")
+_RELEASE_SCOPE_CMDS = ("g", "global", "release")
 
 
 def _rich_input(prompt: str) -> str:
@@ -778,15 +794,20 @@ def _rich_input(prompt: str) -> str:
 def collect_pending_values(actionables: dict, values: dict = None,
                            removes: set = None,
                            prompt_fn=None,
-                           default: str = DEFAULT_PENDING_VALUE):
+                           default: str = DEFAULT_PENDING_VALUE,
+                           rel_scopes: set = None):
     """Ciclo sobre las variables pendientes.
 
-    Por cada una: Enter = 'TBD', texto = valor, 'e' = eliminar la variable,
-    'i'/'s' = ignorar (queda manual).
-    Retorna (values, removes)."""
+    Por cada una: Enter = 'TBD', texto = valor (scope environment),
+    'g'/'global'/'release' = pedir valor y colocarlo en scope
+    **release** (una sola regla), 'release:<valor>' = lo mismo en una
+    línea, 'e' = eliminar la variable, 'i'/'s' = ignorar (manual).
+    `rel_scopes` (set mutable) acumula las vars pedidas a nivel
+    release. Retorna (values, removes)."""
     prompt_fn = prompt_fn or _rich_input
     values = dict(values or {})
     removes = set(removes or ())
+    rel_scopes = rel_scopes if rel_scopes is not None else set()
     pending = actionables.get("pending", {})
     if not pending:
         return values, removes
@@ -794,6 +815,9 @@ def collect_pending_values(actionables: dict, values: dict = None,
         "[bold]Variables sin valor fuente[/]\n\n"
         f"  [cyan bold]Enter[/]   = valor '{default}' (placeholder)\n"
         "  [green bold]texto[/]  = ese valor en todos los scopes pendientes\n"
+        "  [magenta bold]g[/]      = pedir valor y colocarlo scope "
+        "[bold]RELEASE[/]\n"
+        "  [magenta]release:<v>[/] = ese valor directo scope RELEASE\n"
         "  [red bold]e[/]      = eliminar la variable donde exista\n"
         "  [yellow]i[/]      = ignorar (queda pendiente manual)",
         title="Captura de valores", border_style="cyan"))
@@ -803,13 +827,24 @@ def collect_pending_values(actionables: dict, values: dict = None,
         scopes = ", ".join(info["stages"]) or info["scope"]
         val = prompt_fn(
             f"  Valor para [bold white]{var}[/] ([magenta]{scopes}[/]) "
-            f"\\[[cyan bold]Enter={default}[/] | [red bold]e[/]=eliminar | "
-            f"[yellow]i[/]=ignorar]: ").strip()
+            f"\\[[cyan bold]Enter={default}[/] | "
+            f"[magenta]g[/]=scope release | "
+            f"[red bold]e[/]=eliminar | [yellow]i[/]=ignorar]: ").strip()
         low = val.lower()
         if low in _REMOVE_CMDS:
             removes.add(var)
         elif low in _IGNORE_CMDS:
             continue
+        elif low in _RELEASE_SCOPE_CMDS:
+            sub = prompt_fn(
+                f"    Valor [magenta]scope release[/] para "
+                f"[bold white]{var}[/] "
+                f"\\[[cyan bold]Enter={default}[/]]: ").strip()
+            values[var] = sub or default
+            rel_scopes.add(var)
+        elif low.startswith(("release:", "rel:")):
+            values[var] = val.split(":", 1)[1].strip() or default
+            rel_scopes.add(var)
         else:
             values[var] = val or default
     return values, removes
@@ -1254,10 +1289,14 @@ def run_flow(args, interactive: bool) -> int:
         args.release_id = rel
 
     values = {}
+    rel_scopes: set = set()
     removes = set(args.remove or [])
     for item in args.set or []:
         if "=" in item:
             k, _, val = item.partition("=")
+            if val.startswith("release:"):
+                val = val.split(":", 1)[1]
+                rel_scopes.add(k.strip())
             values[k.strip()] = val
 
     console.print(f"\n[cyan]Descubriendo violaciones del stage "
@@ -1265,7 +1304,8 @@ def run_flow(args, interactive: bool) -> int:
     discovery = discover(client, definition_id, args.stage, args.release_id)
     actionables = build_actionables(discovery["definition"],
                                     discovery["violations"], values, removes,
-                                    release=discovery["release"])
+                                    release=discovery["release"],
+                                    rel_scopes=rel_scopes)
     show_plan(discovery, actionables, definition_id)
 
     # ── Salida por defecto: JSON + HTML en outcome/ ──
@@ -1291,13 +1331,15 @@ def run_flow(args, interactive: bool) -> int:
             values = fill_pending_default(actionables, values)
         elif interactive:
             values, removes = collect_pending_values(
-                actionables, values, removes)
+                actionables, values, removes,
+                rel_scopes=rel_scopes)
         if values or removes:
             actionables = build_actionables(discovery["definition"],
                                             discovery["violations"],
                                             values, removes,
                                             release=discovery[
-                                                "release"])
+                                                "release"],
+                                            rel_scopes=rel_scopes)
 
     if not actionables["rules"]:
         console.print("\n[yellow]No hay acciones automáticas — solo "
@@ -1330,7 +1372,8 @@ def run_flow(args, interactive: bool) -> int:
                                             discovery["violations"],
                                             values, removes,
                                             release=discovery[
-                                                "release"])
+                                                "release"],
+                                            rel_scopes=rel_scopes)
             rules_edited = False
             console.print("[cyan]Ajustes recargados desde las "
                           "violaciones (ediciones manuales descartadas; "
@@ -1373,7 +1416,8 @@ def run_flow(args, interactive: bool) -> int:
                                             discovery["violations"],
                                             values, removes,
                                             release=discovery[
-                                                "release"])
+                                                "release"],
+                                            rel_scopes=rel_scopes)
             rules_edited = False
             if not actionables["rules"]:
                 console.print("\n[yellow]Sin reglas restantes — solo "
@@ -1507,7 +1551,9 @@ def main():
     parser.add_argument("--project", default=None)
     parser.add_argument("--pat", default=None)
     parser.add_argument("--set", action="append",
-                        help="Valor para variable pendiente: NAME=VALUE (repetible)")
+                        help="Valor para variable pendiente: NAME=VALUE "
+                             "o NAME=release:VALUE para scope release "
+                             "(repetible)")
     parser.add_argument("--remove", action="append",
                         help="Eliminar variable: NAME (repetible)")
     parser.add_argument("--tbd", action="store_true",

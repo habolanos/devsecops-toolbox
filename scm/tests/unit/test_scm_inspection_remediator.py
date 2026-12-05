@@ -1507,6 +1507,47 @@ class TestSimplifyScopeRules:
         assert len(out) == 1 and out[0]["scope"] == "release"
         assert out[0]["value"] == "v"
 
+    def test_release_scope_value_emits_single_release_rule(self):
+        """Valor capturado con scope release → UNA regla release (dedupe
+        aunque falte en varios stages), cero reglas env."""
+        definition = {"environments": [
+            {"name": "Develop", "variables": {}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        a = rem.build_actionables(
+            definition,
+            [_parity_v("QA", "region", "Develop"),
+             _parity_v("Production", "region", "Develop")],
+            values={"region": "us-central1"},
+            rel_scopes={"region"})
+        rel = [r for r in a["rules"] if r["scope"] == "release"]
+        env = [r for r in a["rules"] if r["scope"] == "environment"]
+        assert len(rel) == 1 and env == []
+        assert rel[0]["value"] == "us-central1"
+        assert "scope release" in rel[0]["note"]
+
+    def test_collect_pending_release_scope_g_command(self):
+        """'g' pide el valor y marca la var como scope release."""
+        actionables = {"pending": {"region": {"scope": "environment",
+                                              "stages": ["QA", "Prod"]}}}
+        answers = iter(["g", "us-central1"])
+        rel_scopes = set()
+        values, removes = rem.collect_pending_values(
+            actionables, prompt_fn=lambda p: next(answers),
+            rel_scopes=rel_scopes)
+        assert values["region"] == "us-central1"
+        assert rel_scopes == {"region"}
+
+    def test_collect_pending_release_scope_inline(self):
+        """'release:<valor>' coloca el valor scope release en una línea."""
+        actionables = {"pending": {"tk": {"scope": "environment",
+                                          "stages": ["QA"]}}}
+        rel_scopes = set()
+        values, _ = rem.collect_pending_values(
+            actionables, prompt_fn=lambda p: "release:abc",
+            rel_scopes=rel_scopes)
+        assert values["tk"] == "abc" and rel_scopes == {"tk"}
+
     def test_stage_with_own_env_var_counts_covered(self):
         """Develop ya tiene la var env (env > release, su valor se
         conserva) → cuenta como cubierto aunque el valor difiera."""
