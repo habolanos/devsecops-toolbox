@@ -43,6 +43,7 @@ Uso:
 """
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -65,7 +66,7 @@ CONFIG_FILE = SCM_ROOT / "config.json"
 DEFAULT_STAGE = "SCM Inspection"
 DEFAULT_PENDING_VALUE = "TBD"
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 __author__ = "Harold Adrian"
 
 console = Console()
@@ -325,6 +326,101 @@ def discover(client: AzdoClient, definition_id: str, stage_name: str,
 _DETAIL_SRC = re.compile(r"([\w.\-]+) \(de ([^)]+)\)")
 
 
+def _summarize_rule(r: dict) -> str:
+    """Línea de summary para una regla (mismo formato que antes: acción,
+    var, scope:loc, isSecret, nota)."""
+    loc = r.get("stage") or "release"
+    s = f"  [{r['action']}] {r['name']} @ {r.get('scope', 'release')}:{loc}"
+    if r.get("isSecret"):
+        s += " (isSecret)"
+    if r.get("note"):
+        s += f" — {r['note']}"
+    return s
+
+
+def simplify_scope_rules(rules: list, definition: dict,
+                         manual: list = None,
+                         release: dict = None) -> list:
+    """Colapsa reglas add/update scope=environment con el MISMO valor a una
+    sola regla scope=release (equivalente y más eficiente: la variable a
+    nivel release aplica a todos los stages salvo overrides env explícitos).
+
+    - Solo colapsa grupos ≥2 con valor e isSecret idénticos; valores
+      distintos por stage se conservan (son per-ambiente legítimos).
+    - `remove` nunca colapsa: un remove release no borra las copias env.
+    - Si la var ya existe a nivel release con el mismo valor → las reglas
+      env quedan cubiertas: se omiten y se reporta en `manual`.
+    - Si existe a nivel release con otro valor → la regla colapsada es
+      `update` (unifica el valor a nivel release)."""
+    manual = manual if manual is not None else []
+    envs = {e.get("name", ""): e
+            for e in (definition.get("environments") or [])}
+    rel_envs = {e.get("name", ""): e
+                for e in (release or {}).get("environments", [])}
+    rel_vars = (definition.get("variables") or {})
+    rel_snap_vars = (release or {}).get("variables") or {}
+    by_name: dict = {}
+    for r in rules:
+        if r.get("scope") == "environment" \
+                and r.get("action") in ("add", "update"):
+            by_name.setdefault(r["name"], []).append(r)
+
+    drop: set = set()
+    merged: list = []
+    for name, group in by_name.items():
+        if len(group) < 2:
+            continue
+        vals = {json.dumps(r.get("value"), sort_keys=True, default=str)
+                for r in group}
+        secs = {bool(r.get("isSecret")) for r in group}
+        if len(vals) != 1 or len(secs) != 1:
+            continue
+        val = group[0].get("value")
+        sec = bool(group[0].get("isSecret"))
+        # Una copia env existente SOBRESCRIBE a la release-level (incluye
+        # flags isSecret/allowOverride): si algún stage tiene la var con
+        # atributos que el fix debe cambiar, su regla env debe quedarse.
+        def _needs_env(r):
+            for pool in (envs, rel_envs):
+                ev = (pool.get(r.get("stage") or "", {})
+                      .get("variables") or {}).get(name)
+                if ev is not None and (
+                        ev.get("value") != val
+                        or bool(ev.get("isSecret")) != sec
+                        or ev.get("allowOverride")):
+                    return True
+            return False
+        collapsible = [r for r in group if not _needs_env(r)]
+        if len(collapsible) < 2:
+            continue
+        stages = sorted(r.get("stage") or "?" for r in collapsible)
+        cur = rel_vars.get(name)
+        if cur is None:
+            cur = rel_snap_vars.get(name)
+        for r in collapsible:
+            drop.add(id(r))
+        if cur is not None and cur.get("value") == val \
+                and bool(cur.get("isSecret")) == sec \
+                and not cur.get("allowOverride"):
+            manual.append(
+                f"{name}: los {len(collapsible)} scopes ya quedan "
+                f"cubiertos por la variable a nivel release (mismo valor) "
+                f"— reglas env omitidas")
+            continue
+        note = (f"consolidado de {len(collapsible)} scopes environment "
+                f"({', '.join(stages)}) — mismo valor en todos")
+        if cur is not None:
+            note += " | unifica la variable existente a nivel release"
+        rule = {"name": name,
+                "action": "add" if cur is None else "update",
+                "scope": "release", "value": val,
+                "allowOverride": False, "note": note}
+        if sec:
+            rule["isSecret"] = True
+        merged.append(rule)
+    return [r for r in rules if id(r) not in drop] + merged
+
+
 def _env_token(name: str) -> str:
     """Normaliza el ambiente implícito en el nombre del stage."""
     n = name.lower()
@@ -425,7 +521,7 @@ def build_actionables(definition: dict, violations: list,
                     rule["stage"] = stage
                 rule["note"] = note
                 rules.append(rule)
-                summary.append(f"  [remove] {var} @ {scope}:{loc} — {note}")
+                summary.append(_summarize_rule(rule))
                 return
             manual.append(f"{var} @ {loc}: ya ausente — nada que eliminar")
             return
@@ -468,9 +564,7 @@ def build_actionables(definition: dict, violations: list,
         if note:
             rule["note"] = note
         rules.append(rule)
-        summary.append(f"  [{action}] {var} @ {scope}:{loc}"
-                       + (" (isSecret)" if secret else "")
-                       + (f" — {note}" if note else ""))
+        summary.append(_summarize_rule(rule))
 
     for v in violations:
         rule_name, env_name = v["rule"], v["environment"]
@@ -622,6 +716,11 @@ def build_actionables(definition: dict, violations: list,
                     need_value(var, env_name, "environment")
                     manual.append(f"{var} @ {env_name}: definir valor "
                                   f"(sin fuente en otros stages)")
+
+    # Post-pass: mismas reglas env-scope con el mismo valor → una sola
+    # regla scope release (definition.variables / release.global_vars).
+    rules = simplify_scope_rules(rules, definition, manual, release)
+    summary = [_summarize_rule(r) for r in rules]
 
     return {"rules": rules, "manual": manual,
             "pending": pending, "summary": summary}

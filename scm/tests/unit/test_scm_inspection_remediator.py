@@ -1336,3 +1336,162 @@ class TestSendNetworkRetry:
         with pytest.raises(SystemExit):
             c.get('http://x')
         assert c.session.request.call_count == 1
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Consolidación env-scope → release-scope (mismo valor en todos los scopes)
+# ═══════════════════════════════════════════════════════════════════════════
+
+from scm.azdo.scm_inspection_remediator import simplify_scope_rules
+
+
+def _parity_v(env, var, src):
+    return _v("STAGE_VARIABLES", env, var, reason="paridad",
+              detail=f"El stage '{env}' no define: {var} (de {src})")
+
+
+class TestSimplifyScopeRules:
+    def test_same_value_collapses_to_release(self):
+        definition = {"environments": [
+            {"name": "Develop", "variables": {
+                "cluster_name": {"value": "gke-dev"}}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        a = rem.build_actionables(definition, [
+            _parity_v("QA", "cluster_name", "Develop"),
+            _parity_v("Production", "cluster_name", "Develop")])
+        assert len(a["rules"]) == 1
+        r = a["rules"][0]
+        assert r["scope"] == "release" and r["action"] == "add"
+        assert r["value"] == "gke-dev" and "stage" not in r
+        assert "consolidado de 2" in r["note"]
+
+    def test_distinct_values_stay_env(self):
+        definition = {"environments": [
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        rules = [
+            {"name": "url", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "https://qa"},
+            {"name": "url", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "https://prod"}]
+        out = simplify_scope_rules(rules, definition)
+        assert all(r["scope"] == "environment" for r in out)
+        assert len(out) == 2
+
+    def test_single_env_rule_not_collapsed(self):
+        definition = {"environments": [
+            {"name": "Develop", "variables": {
+                "cluster_name": {"value": "gke-dev"}}},
+            {"name": "Production", "variables": {}}]}
+        a = rem.build_actionables(definition, [
+            _parity_v("Production", "cluster_name", "Develop")])
+        assert len(a["rules"]) == 1
+        assert a["rules"][0]["scope"] == "environment"
+
+    def test_existing_release_var_other_value_becomes_update(self):
+        definition = {"variables": {"cfg": {"value": "old"}},
+                      "environments": [
+                          {"name": "QA", "variables": {}},
+                          {"name": "Production", "variables": {}}]}
+        rules = [
+            {"name": "cfg", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "new"},
+            {"name": "cfg", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "new"}]
+        out = simplify_scope_rules(rules, definition)
+        assert len(out) == 1
+        assert out[0]["action"] == "update" and out[0]["scope"] == "release"
+        assert "unifica" in out[0]["note"]
+
+    def test_release_var_same_value_makes_env_rules_redundant(self):
+        definition = {"variables": {"cfg": {"value": "v"}},
+                      "environments": [
+                          {"name": "QA", "variables": {}},
+                          {"name": "Production", "variables": {}}]}
+        manual = []
+        rules = [
+            {"name": "cfg", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "v"},
+            {"name": "cfg", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "v"}]
+        out = simplify_scope_rules(rules, definition, manual)
+        assert out == []
+        assert any("cubiertos" in m for m in manual)
+
+    def test_env_copy_with_different_attrs_keeps_env_rule(self):
+        """Var existe env-scope en Production sin isSecret → esa regla env
+        debe quedarse (la release var no voltea el flag de la copia env);
+        las otras dos ausentes colapsan a release."""
+        definition = {"environments": [
+            {"name": "Develop", "variables": {
+                "k": {"value": "v1"}}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {
+                "k": {"value": "v1"}}}]}
+        rules = [
+            {"name": "k", "action": "update", "scope": "environment",
+             "stage": "Production", "value": "v1", "isSecret": True},
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "v1", "isSecret": True},
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "Stg", "value": "v1", "isSecret": True}]
+        out = simplify_scope_rules(rules, definition)
+        env = [r for r in out if r["scope"] == "environment"]
+        rel = [r for r in out if r["scope"] == "release"]
+        assert len(env) == 1 and env[0]["stage"] == "Production"
+        assert len(rel) == 1 and rel[0]["isSecret"] is True
+
+    def test_removes_never_collapse(self):
+        definition = {"environments": [
+            {"name": "QA", "variables": {"old": {"value": "x"}}},
+            {"name": "Production", "variables": {"old": {"value": "x"}}}]}
+        rules = [
+            {"name": "old", "action": "remove", "scope": "environment",
+             "stage": "QA"},
+            {"name": "old", "action": "remove", "scope": "environment",
+             "stage": "Production"}]
+        out = simplify_scope_rules(rules, definition)
+        assert len(out) == 2
+        assert all(r["scope"] == "environment" for r in out)
+
+    def test_pending_interactive_value_collapses(self):
+        """Var capturada interactiva con un solo valor para varios stages →
+        scope release."""
+        definition = {"environments": [
+            {"name": "Develop", "variables": {}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        a = rem.build_actionables(definition, [
+            _parity_v("QA", "region", "Develop"),
+            _parity_v("Production", "region", "Develop")],
+            values={"region": "us-central1"})
+        rel = [r for r in a["rules"] if r["scope"] == "release"]
+        assert len(rel) == 1 and rel[0]["value"] == "us-central1"
+
+    def test_release_snapshot_var_counts_for_update(self):
+        """La var solo existe en el snapshot del release → la regla
+        colapsada es update (no add)."""
+        definition = {"environments": [
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        release = {"variables": {"cfg": {"value": "old"}}}
+        rules = [
+            {"name": "cfg", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "v"},
+            {"name": "cfg", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "v"}]
+        out = simplify_scope_rules(rules, definition, release=release)
+        assert out[0]["action"] == "update"
+
+    def test_summary_reflects_consolidated_rules(self):
+        definition = {"environments": [
+            {"name": "Develop", "variables": {
+                "x": {"value": "1"}}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        a = rem.build_actionables(definition, [
+            _parity_v("QA", "x", "Develop"),
+            _parity_v("Production", "x", "Develop")])
+        assert len(a["summary"]) == 1
+        assert "release" in a["summary"][0]

@@ -822,6 +822,23 @@ contenido / nivel pipeline). Cualquier otra regla del inspector (p. ej.
 `SECURITY_SCAN` → mover script inline a archivo) se lista como **pendiente
 manual** en vez de descartarse en silencio.
 
+> **Consolidación a scope release** (`simplify_scope_rules`, desde v1.0.2):
+> si varias reglas `add`/`update` en scope *environment* comparten el mismo
+> valor y flag `isSecret`, se colapsan en **una sola regla scope release**
+> (equivale funcionalmente y es más eficiente: la variable a nivel release
+> aplica a todos los stages). Se conserva env-scope cuando los valores
+> difieren por stage (son per-ambiente legítimos) o cuando la copia env
+> existente tiene atributos que el fix debe cambiar (valor/`isSecret`/
+> `allowOverride`) — una var release no sobreescribe los flags de la copia
+> env. Si la var ya existe a nivel release con **otro** valor, la regla
+> colapsada queda `update` ("unifica a nivel release"); con el **mismo**
+> valor las reglas env son redundantes y se reportan como cubiertas. Las
+> reglas `remove` **nunca** se consolidan (un remove release no borra las
+> copias env). Aplica igual a los dos targets: `update.variables` del
+> template de definición y `update.global_vars` del template de release.
+> Cubre paridad, contenido, `--set`, `--tbd` y valores capturados en el
+> ciclo interactivo (un solo valor para varios stages → scope release).
+
 Ambos templates (`pipe_cd_*` y `release_*`) llevan al inicio un **comentario `#`
 simplificado** con todos los cambios, y el mismo resumen en `metadata.comment` —
 campo que los engines envían en el PUT → queda en el **historial de revisiones
@@ -1906,6 +1923,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-04 | 1.9.118 | **Opción 44: consolidación env-scope → scope release** — reglas `add`/`update` environment con el mismo valor+isSecret se colapsan a una regla `scope=release` (equivalente y más eficiente). `simplify_scope_rules` corre como post-pass en `build_actionables` → cubre paridad/contenido/--set/--tbd/captura interactiva y aplica a ambos targets (def `update.variables` y release `update.global_vars`). No colapsa valores distintos por stage, copias env que necesitan cambio de atributos (la release var no voltea flags de la copia), ni `remove`. Var release existente: mismo valor → env cubiertas; otro → `update`. remediator v1.0.2. Tests: +10 (125 módulo) | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-04 | 1.9.117 | **Opción 45: Comparación 3 — manifiesto vs cluster vivo** — `--live-diff` opt-in consulta GKE en vivo (`kubectl get -o yaml` por objeto del manifiesto, kubeconfig aislado) y difiere vs lo aplicado: `LIVE_MISSING`/`LIVE_NOT_MANAGED` HIGH, `LIVE_SPEC_DIFFERS` MEDIUM, `LIVE_REPLICAS_DIFF`/`LIVE_EXTRA_GONE`/`LIVE_CHECK_ERROR` LOW. Cluster resuelto por args > logs del release > config.json > gcloud. Columna Live en tabla de objetos + resumen, bloque Comparación 3 consola/HTML. manifest_drift v1.0.10, tools v1.8.56. Tests: +17 (118 módulo) | `scm/azdo/azdo_release_manifest_drift.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_release_manifest_drift.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-03 | 1.9.110 | **Opción 54: patrón `USER` + Excel por defecto** — `USER` entra al regex de selección (todas las sub-opciones); export ahora JSON+HTML+**xlsx** por ejecución. secret_yaml_manager v1.0.14 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.109 | **Opción 54: spinner + barra de progreso en fases largas** — `Progress` Rich en carga de defs, escaneo de archivos y cobertura (avance por pipeline vía `as_completed`); resumen "Cobertura por dimensión" al final. secret_yaml_manager v1.0.13 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
