@@ -1457,9 +1457,10 @@ class TestSimplifyScopeRules:
 
     def test_pending_interactive_value_collapses(self):
         """Var capturada interactiva con un solo valor para varios stages →
-        scope release."""
+        scope release (Develop ya la tiene env → está cubierto)."""
         definition = {"environments": [
-            {"name": "Develop", "variables": {}},
+            {"name": "Develop", "variables": {
+                "region": {"value": "us-central1"}}},
             {"name": "QA", "variables": {}},
             {"name": "Production", "variables": {}}]}
         a = rem.build_actionables(definition, [
@@ -1468,6 +1469,59 @@ class TestSimplifyScopeRules:
             values={"region": "us-central1"})
         rel = [r for r in a["rules"] if r["scope"] == "release"]
         assert len(rel) == 1 and rel[0]["value"] == "us-central1"
+
+    def test_missing_functional_stage_blocks_collapse(self):
+        """QA+Production tienen regla pero 'Develop' no tiene la var ni
+        regla → NO colapsa (un var release se la inyectaría)."""
+        definition = {"environments": [
+            {"name": "Develop", "variables": {}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        rules = [
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "v"},
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "v"}]
+        manual = []
+        out = simplify_scope_rules(rules, definition, manual)
+        assert all(r["scope"] == "environment" for r in out)
+        assert len(out) == 2
+        assert any("Develop" in m for m in manual)
+
+    def test_special_stages_exempt_from_coverage(self):
+        """SCM Inspection/Validator/Validador/Rollback sin la var no
+        bloquean: QA+Production sí colapsan a scope release."""
+        definition = {"environments": [
+            {"name": "SCM Inspection", "variables": {}},
+            {"name": "Validator", "variables": {}},
+            {"name": "Validador", "variables": {}},
+            {"name": "Rollback", "variables": {}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        rules = [
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "v"},
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "v"}]
+        out = simplify_scope_rules(rules, definition)
+        assert len(out) == 1 and out[0]["scope"] == "release"
+        assert out[0]["value"] == "v"
+
+    def test_stage_with_own_env_var_counts_covered(self):
+        """Develop ya tiene la var env (env > release, su valor se
+        conserva) → cuenta como cubierto aunque el valor difiera."""
+        definition = {"environments": [
+            {"name": "Develop", "variables": {
+                "k": {"value": "otro"}}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        rules = [
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "v"},
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "v"}]
+        out = simplify_scope_rules(rules, definition)
+        assert len(out) == 1 and out[0]["scope"] == "release"
 
     def test_release_snapshot_var_counts_for_update(self):
         """La var solo existe en el snapshot del release → la regla

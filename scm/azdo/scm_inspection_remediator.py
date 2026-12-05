@@ -66,7 +66,7 @@ CONFIG_FILE = SCM_ROOT / "config.json"
 DEFAULT_STAGE = "SCM Inspection"
 DEFAULT_PENDING_VALUE = "TBD"
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 __author__ = "Harold Adrian"
 
 console = Console()
@@ -338,6 +338,13 @@ def _summarize_rule(r: dict) -> str:
     return s
 
 
+# Stages exentos del requisito de cobertura para colapsar a scope
+# release — son etapas de infraestructura donde la var puede tener
+# otro valor (o no existir) sin que eso invalide la consolidación.
+EXCLUDED_RELEASE_SCOPE_STAGES = {"scm inspection", "validator",
+                                 "validador", "rollback"}
+
+
 def simplify_scope_rules(rules: list, definition: dict,
                          manual: list = None,
                          release: dict = None) -> list:
@@ -347,6 +354,12 @@ def simplify_scope_rules(rules: list, definition: dict,
 
     - Solo colapsa grupos ≥2 con valor e isSecret idénticos; valores
       distintos por stage se conservan (son per-ambiente legítimos).
+    - Cobertura: como un var release CASCADA a todos los stages, solo
+      colapsa si TODO stage funcional ya tiene la variable env (su copia
+      prevalece sobre release) o tiene regla colapsable — si alguno no
+      la tiene, el var release le inyectaría un valor que hoy no existe.
+      Quedan exentos: ``SCM Inspection``, ``Validator``, ``Validador``
+      y ``Rollback`` (pueden tener otro valor o ninguno).
     - `remove` nunca colapsa: un remove release no borra las copias env.
     - Si la var ya existe a nivel release con el mismo valor → las reglas
       env quedan cubiertas: se omiten y se reporta en `manual`.
@@ -359,6 +372,9 @@ def simplify_scope_rules(rules: list, definition: dict,
                 for e in (release or {}).get("environments", [])}
     rel_vars = (definition.get("variables") or {})
     rel_snap_vars = (release or {}).get("variables") or {}
+    functional = [s for s in set(envs) | set(rel_envs)
+                  if s.strip().lower()
+                  not in EXCLUDED_RELEASE_SCOPE_STAGES]
     by_name: dict = {}
     for r in rules:
         if r.get("scope") == "environment" \
@@ -392,6 +408,25 @@ def simplify_scope_rules(rules: list, definition: dict,
             return False
         collapsible = [r for r in group if not _needs_env(r)]
         if len(collapsible) < 2:
+            continue
+        covered = {(r.get("stage") or "").strip().lower()
+                   for r in collapsible}
+        missing = []
+        for s in sorted(functional):
+            if s.strip().lower() in covered:
+                continue
+            has_env = any(
+                name in ((pool.get(s) or {})
+                         .get("variables") or {})
+                for pool in (envs, rel_envs))
+            if not has_env:
+                missing.append(s)
+        if missing:
+            manual.append(
+                f"{name}: se conserva scope environment — "
+                f"stage(s) {', '.join(missing)} no tienen la "
+                f"variable (un var a nivel release les inyectaría "
+                f"el valor)")
             continue
         stages = sorted(r.get("stage") or "?" for r in collapsible)
         cur = rel_vars.get(name)
