@@ -83,7 +83,7 @@ except ImportError:
     RICH = False
 
 
-__version__ = "1.0.14"
+__version__ = "1.0.15"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
 DEFAULT_PROJECT = "Cadena_de_Suministros"
@@ -318,13 +318,13 @@ def var_value(definition: Dict, name: str) -> str:
 
 
 _NAME_SECRET_RX = re.compile(
-    r"PASS|PASSWORD|PWD|TOKEN|API|KEY|USER")
+    r"PASS|PASSWORD|PWD|TOKEN|API|KEY|USER|GSA|KSA")
 
 
 def secret_variables(definition: Dict) -> Dict[str, Dict[str, Any]]:
     """{var_name: {scope, secret, value}} — variables ``isSecret:true``
     MÁS las no-secretas cuyo nombre contiene
-    PASS/PASSWORD/PWD/TOKEN/API/KEY/USER (release + stages).
+    PASS/PASSWORD/PWD/TOKEN/API/KEY/USER/GSA/KSA (release + stages).
 
     ``value`` viene vacío para las marcadas secret (AzDO las enmascara)
     y con el valor real para las no-secretas matcheadas por nombre."""

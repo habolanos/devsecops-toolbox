@@ -1774,8 +1774,8 @@ secretas del pipeline CD.
 1. **Crear/actualizar** `/{componente}/secret.yaml` en las ramas
    `develop`/`QA`/`master` — recolecta las variables `isSecret:true` del CD
    (scope release + stage) **más las no-secretas cuyo nombre contiene
-   `PASS`/`PASSWORD`/`PWD`/`TOKEN`/`API`/`KEY`/`USER`**, muestra preview
-   y pide
+   `PASS`/`PASSWORD`/`PWD`/`TOKEN`/`API`/`KEY`/`USER`/`GSA`/`KSA`**,
+   muestra preview y pide
    confirmación; backup del archivo previo en
    `outcome/secret_yaml_backup_*.yaml`.
 2. **Validar variables** — matriz variable × rama (OK/FALTA).
@@ -1923,8 +1923,10 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-05 | 1.9.119 | **Opción 54: patrón `GSA`/`KSA`** — `GSA`/`KSA` entran al regex de selección (todas las sub-opciones). secret_yaml_manager v1.0.15 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-04 | 1.9.118 | **Opción 44: consolidación env-scope → scope release** — reglas `add`/`update` environment con el mismo valor+isSecret se colapsan a una regla `scope=release` (equivalente y más eficiente). `simplify_scope_rules` corre como post-pass en `build_actionables` → cubre paridad/contenido/--set/--tbd/captura interactiva y aplica a ambos targets (def `update.variables` y release `update.global_vars`). No colapsa valores distintos por stage, copias env que necesitan cambio de atributos (la release var no voltea flags de la copia), ni `remove`. Var release existente: mismo valor → env cubiertas; otro → `update`. remediator v1.0.2. Tests: +10 (125 módulo) | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-04 | 1.9.117 | **Opción 45: Comparación 3 — manifiesto vs cluster vivo** — `--live-diff` opt-in consulta GKE en vivo (`kubectl get -o yaml` por objeto del manifiesto, kubeconfig aislado) y difiere vs lo aplicado: `LIVE_MISSING`/`LIVE_NOT_MANAGED` HIGH, `LIVE_SPEC_DIFFERS` MEDIUM, `LIVE_REPLICAS_DIFF`/`LIVE_EXTRA_GONE`/`LIVE_CHECK_ERROR` LOW. Cluster resuelto por args > logs del release > config.json > gcloud. Columna Live en tabla de objetos + resumen, bloque Comparación 3 consola/HTML. manifest_drift v1.0.10, tools v1.8.56. Tests: +17 (118 módulo) | `scm/azdo/azdo_release_manifest_drift.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_release_manifest_drift.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
+
 | 2026-12-03 | 1.9.110 | **Opción 54: patrón `USER` + Excel por defecto** — `USER` entra al regex de selección (todas las sub-opciones); export ahora JSON+HTML+**xlsx** por ejecución. secret_yaml_manager v1.0.14 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.109 | **Opción 54: spinner + barra de progreso en fases largas** — `Progress` Rich en carga de defs, escaneo de archivos y cobertura (avance por pipeline vía `as_completed`); resumen "Cobertura por dimensión" al final. secret_yaml_manager v1.0.13 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-03 | 1.9.108 | **Opción 54: vars no-secretas por nombre + valores reales** — selección amplia a `PASS/PASSWORD/PWD/TOKEN/API/KEY` en el nombre (release+stage) con valor real (plano en `stringData:`, base64 en `data:`); `secret_variables` → `{scope,secret,value}`; primer scope gana salvo upgrade a secreta. secret_yaml_manager v1.0.12. Tests: +3 | `scm/azdo/azdo_secret_yaml_manager.py`, `scm/tests/unit/test_azdo_secret_yaml_manager.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |

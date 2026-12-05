@@ -190,11 +190,14 @@ def test_secret_variables_name_match_nonsecret():
         "API_BASE": {"value": "https://api"},
         "KEY_VAULT": {"value": "kv"},
         "DB_USER": {"value": "usr"},
+        "GSA_EMAIL": {"value": "sa@proj.iam"},
+        "KSA_NAME": {"value": "ksa-x"},
         "OTHER": {"value": "no"},
         "MARKED": {"isSecret": True}}}
     sv = m.secret_variables(d)
     assert set(sv.keys()) == {"PLAIN_TOKEN", "DB_PWD", "API_BASE",
-                              "KEY_VAULT", "DB_USER", "MARKED"}
+                              "KEY_VAULT", "DB_USER", "GSA_EMAIL",
+                              "KSA_NAME", "MARKED"}
     assert sv["DB_USER"] == {"scope": "release", "secret": False,
                              "value": "usr"}
     assert sv["PLAIN_TOKEN"] == {"scope": "release", "secret": False,
