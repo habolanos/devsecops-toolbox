@@ -976,6 +976,7 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-12-05 | **1.9.123** | **Opción 44 (azdo): fix consolidación env→release exige mismo valor** — stage con la var env a valor DISTINTO ya no cuenta como cubierto (def 3361: QA `*-qa` vs Staging `*-stag` colapsaba con 3 reglas); valor distinto bloquea + nota manual. remediator v1.0.6. Tests: +3 |
 | 2026-12-05 | **1.9.122** | **Opción 44 (azdo): reglas con variable nombrada entran a captura** — violaciones como `BRANCH_CONFIG` (`branchConfig` no autorizada) ya no iban solo a manual: entran a `pending` y admiten valor env, `g`/`release:<v>` → regla `scope=release`, `e` eliminar, `i` manual; nivel pipeline → regla release. remediator v1.0.5. Tests: +6 |
 | 2026-12-05 | **1.9.121** | **Opción 44 (azdo): captura de valores puede colocar scope release** — comando `g` o sintaxis `release:<valor>` en la captura interactiva → una sola regla `scope=release` (dedupe); `--set VAR=release:valor` no-interactivo; se conserva en rebuilds r/c. remediator v1.0.4. Tests: +3 |
 | 2026-12-05 | **1.9.120** | **Opción 44 (azdo): consolidación env→release exige cobertura** — `simplify_scope_rules` solo colapsa si **todo stage funcional** tiene regla colapsable o la var env (env > release); exentos `SCM Inspection`/`Validator`/`Validador`/`Rollback`. Sin cobertura → reglas env se conservan + nota en `manual`. remediator v1.0.3. Tests: +3 |

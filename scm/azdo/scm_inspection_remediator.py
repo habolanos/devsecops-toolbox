@@ -66,7 +66,7 @@ CONFIG_FILE = SCM_ROOT / "config.json"
 DEFAULT_STAGE = "SCM Inspection"
 DEFAULT_PENDING_VALUE = "TBD"
 
-__version__ = "1.0.5"
+__version__ = "1.0.6"
 __author__ = "Harold Adrian"
 
 console = Console()
@@ -355,11 +355,12 @@ def simplify_scope_rules(rules: list, definition: dict,
     - Solo colapsa grupos ≥2 con valor e isSecret idénticos; valores
       distintos por stage se conservan (son per-ambiente legítimos).
     - Cobertura: como un var release CASCADA a todos los stages, solo
-      colapsa si TODO stage funcional ya tiene la variable env (su copia
-      prevalece sobre release) o tiene regla colapsable — si alguno no
-      la tiene, el var release le inyectaría un valor que hoy no existe.
-      Quedan exentos: ``SCM Inspection``, ``Validator``, ``Validador``
-      y ``Rollback`` (pueden tener otro valor o ninguno).
+      colapsa si TODO stage funcional comparte el MISMO valor — ya sea
+      por regla colapsable o porque su copia env tiene el mismo valor.
+      Un stage sin la variable recibiría un valor que hoy no tiene, y
+      uno con valor distinto indica que el valor es per-ambiente (no
+      consolidable). Quedan exentos: ``SCM Inspection``, ``Validator``,
+      ``Validador`` y ``Rollback`` (pueden tener otro valor o ninguno).
     - `remove` nunca colapsa: un remove release no borra las copias env.
     - Si la var ya existe a nivel release con el mismo valor → las reglas
       env quedan cubiertas: se omiten y se reporta en `manual`.
@@ -411,22 +412,35 @@ def simplify_scope_rules(rules: list, definition: dict,
             continue
         covered = {(r.get("stage") or "").strip().lower()
                    for r in collapsible}
-        missing = []
+        missing, diff = [], []
         for s in sorted(functional):
             if s.strip().lower() in covered:
                 continue
-            has_env = any(
-                name in ((pool.get(s) or {})
-                         .get("variables") or {})
-                for pool in (envs, rel_envs))
-            if not has_env:
+            ev = None
+            for pool in (envs, rel_envs):
+                cand = (pool.get(s) or {}).get("variables") or {}
+                if name in cand:
+                    ev = cand[name]
+                    break
+            if ev is None:
                 missing.append(s)
-        if missing:
+            elif ev.get("value") != val:
+                diff.append(s)
+        if missing or diff:
+            parts = []
+            if missing:
+                parts.append(
+                    f"stage(s) {', '.join(missing)} no tienen la "
+                    f"variable (un var a nivel release les inyectaría "
+                    f"el valor)")
+            if diff:
+                parts.append(
+                    f"stage(s) {', '.join(diff)} tienen un valor "
+                    f"distinto — no todos los stages comparten el "
+                    f"mismo valor")
             manual.append(
                 f"{name}: se conserva scope environment — "
-                f"stage(s) {', '.join(missing)} no tienen la "
-                f"variable (un var a nivel release les inyectaría "
-                f"el valor)")
+                + "; ".join(parts))
             continue
         stages = sorted(r.get("stage") or "?" for r in collapsible)
         cur = rel_vars.get(name)

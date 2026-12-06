@@ -1642,9 +1642,11 @@ class TestSimplifyScopeRules:
         assert len(a["manual"]) == 1
         assert "SECURITY_SCAN" in a["manual"][0]
 
-    def test_stage_with_own_env_var_counts_covered(self):
-        """Develop ya tiene la var env (env > release, su valor se
-        conserva) → cuenta como cubierto aunque el valor difiera."""
+    def test_stage_with_different_env_value_blocks_collapse(self):
+        """Develop tiene la var env con OTRO valor → no todos comparten
+        el mismo valor → NO colapsa (caso real def 3361: QA/Stg tienen
+        KSA/GSA distintos a los que recibirían Develop/QA-Ingress/
+        Staging_Ingress)."""
         definition = {"environments": [
             {"name": "Develop", "variables": {
                 "k": {"value": "otro"}}},
@@ -1655,8 +1657,52 @@ class TestSimplifyScopeRules:
              "stage": "QA", "value": "v"},
             {"name": "k", "action": "add", "scope": "environment",
              "stage": "Production", "value": "v"}]
+        manual = []
+        out = simplify_scope_rules(rules, definition, manual)
+        assert all(r["scope"] == "environment" for r in out)
+        assert len(out) == 2
+        assert any("Develop" in m and "distinto" in m for m in manual)
+
+    def test_stage_with_same_env_value_counts_covered(self):
+        """Develop tiene la var env con el MISMO valor → cubierto →
+        colapsa a release."""
+        definition = {"environments": [
+            {"name": "Develop", "variables": {
+                "k": {"value": "v"}}},
+            {"name": "QA", "variables": {}},
+            {"name": "Production", "variables": {}}]}
+        rules = [
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "v"},
+            {"name": "k", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "v"}]
         out = simplify_scope_rules(rules, definition)
         assert len(out) == 1 and out[0]["scope"] == "release"
+
+    def test_parity_different_env_values_stay_env_3361(self):
+        """Caso def 3361: GSA en Develop/QA-Ingress/Staging_Ingress por
+        paridad (valor de QA), pero Staging ya tiene OTRO GSA → las
+        reglas quedan env-scope, no release."""
+        definition = {"environments": [
+            {"name": "SCM Inspection", "variables": {}},
+            {"name": "Develop", "variables": {}},
+            {"name": "QA-Ingress", "variables": {}},
+            {"name": "Staging_Ingress", "variables": {}},
+            {"name": "QA", "variables": {
+                "GSA": {"value": "sa-qa"}}},
+            {"name": "Staging", "variables": {
+                "GSA": {"value": "sa-stag"}}}]}
+        a = rem.build_actionables(definition, [
+            _parity_v("Develop", "GSA", "QA"),
+            _parity_v("QA-Ingress", "GSA", "QA"),
+            _parity_v("Staging_Ingress", "GSA", "QA")])
+        env = [r for r in a["rules"] if r["scope"] == "environment"]
+        rel = [r for r in a["rules"] if r["scope"] == "release"]
+        assert rel == []
+        assert {r["stage"] for r in env} == {
+            "Develop", "QA-Ingress", "Staging_Ingress"}
+        assert any("Staging" in m and "distinto" in m
+                   for m in a["manual"])
 
     def test_release_snapshot_var_counts_for_update(self):
         """La var solo existe en el snapshot del release → la regla
