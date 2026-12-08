@@ -976,6 +976,7 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-12-08 | **1.9.127** | **main.py: arranque más rápido II — rich lazy + preload de textual en hilo** — `import main` 1.2s→0.18s (rich ya no se importa a nivel módulo: placeholders + `_init_rich()` solo en la ruta clásica); `import tui.app` (textual ~2s) se precarga en hilo daemon solapado con el init. Total hasta UI ~4.2s→~2.6s warm; splash visible en ~0.25s. main v1.8.41 |
 | 2026-12-08 | **1.9.126** | **main.py: startup más rápido** — `_wizard_needed()` decide sin cargar `setup.wizard` (~0.8s → ~13ms: `setup/__init__` lo importa eagerly con todos los steps); splash visible antes de `import textual` (el framework ~1-4.5s dominaba el arranque). main v1.8.40 |
 | 2026-12-08 | **1.9.125** | **Opción 48 (azdo): stage validador 'Validator'/'Validador'** — mismo fix de la 50: `--validator-stage` lista por coma (default `Validator,Validador`) + `stage_env_any`. (Opción 47 no consulta stage validador — sin cambio). validator v1.0.10. Tests: +3 |
 | 2026-12-08 | **1.9.124** | **Opción 50 (azdo): stage validador 'Validator'/'Validador'** — `--validator-stage` acepta lista por coma (default `Validator,Validador`), `stage_env_any` usa el primero que exista; tasks snapshot cubre ambos nombres. diagnostic v1.8.33. Tests: +4 |

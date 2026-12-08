@@ -37,6 +37,22 @@ def _force_utf8_stdio():
 
 _force_utf8_stdio()
 
+# Precarga de la TUI en hilo daemon: 'import tui.app' jala textual completo
+# (~1-4.5s, el mayor costo del arranque). Lanzarlo aquí lo solapa con la
+# inicialización del módulo y el check de config; el import real en
+# _try_run_tui() solo espera a que el hilo termine (import lock).
+if __name__ == "__main__" and "--classic" not in sys.argv \
+        and sys.stdout.isatty():
+    import threading
+
+    def _preload_tui():
+        try:
+            __import__("tui.app")
+        except Exception:
+            pass  # el error real lo reporta _try_run_tui()
+
+    threading.Thread(target=_preload_tui, daemon=True).start()
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # AUTO-INSTALACIÓN DE RICH
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -66,29 +82,45 @@ def _ensure_rich():
         print("⚠️  No se pudo instalar rich. Se usará interfaz básica.\n")
         return False
 
-RICH_AVAILABLE = _ensure_rich()
+# Imports rich diferidos (lazy): 'from rich.console import …' cuesta
+# ~0.4-1.2s y solo se usa en el menú clásico / prints con formato, no en
+# la ruta TUI. Los nombres quedan como placeholders hasta que
+# _init_rich() corra (ruta clásica o primer uso explícito); las funciones
+# toleran RICH_AVAILABLE=False con fallbacks a print plano.
+RICH_AVAILABLE = False
+console = None
+Console = Table = Panel = Text = Style = Align = Prompt = Status = None
+ROUNDED = DOUBLE_EDGE = HEAVY = None
+_RICH_INIT_DONE = False
 
-# Importar rich (ya garantizado si RICH_AVAILABLE)
-if RICH_AVAILABLE:
-    from rich.console import Console
-    from rich.table import Table
-    from rich.panel import Panel
-    from rich.text import Text
-    from rich.style import Style
-    from rich.box import ROUNDED, DOUBLE_EDGE, HEAVY
-    from rich.align import Align
-    from rich.prompt import Prompt
-    from rich.status import Status
+
+def _init_rich():
+    """Importa rich (instalándolo si falta) y publica los símbolos del módulo."""
+    global RICH_AVAILABLE, console, _RICH_INIT_DONE
+    global Console, Table, Panel, Text, Style, Align, Prompt, Status
+    global ROUNDED, DOUBLE_EDGE, HEAVY
+    if _RICH_INIT_DONE:
+        return
+    _RICH_INIT_DONE = True
+    RICH_AVAILABLE = _ensure_rich()
+    if RICH_AVAILABLE:
+        from rich.align import Align
+        from rich.box import DOUBLE_EDGE, HEAVY, ROUNDED
+        from rich.console import Console
+        from rich.panel import Panel
+        from rich.prompt import Prompt
+        from rich.status import Status
+        from rich.style import Style
+        from rich.table import Table
+        from rich.text import Text
+        console = Console()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.40"
+__version__ = "1.8.41"
 __author__ = "Harold Adrian"
 __description__ = "DevSecOps Toolbox - Launcher Principal"
-
-# Consola Rich
-console = Console() if RICH_AVAILABLE else None
 
 # Rutas
 BASE_DIR = Path(__file__).parent.absolute()
@@ -1032,6 +1064,8 @@ def main():
     # TUI por defecto; --classic fuerza el menú numerado
     if _try_run_tui():
         return
+
+    _init_rich()  # menú clásico sí necesita rich
 
     while True:
         try:
