@@ -83,7 +83,7 @@ if RICH_AVAILABLE:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.39"
+__version__ = "1.8.40"
 __author__ = "Harold Adrian"
 __description__ = "DevSecOps Toolbox - Launcher Principal"
 
@@ -901,8 +901,44 @@ def show_info():
     input("\nPresione Enter para continuar...")
 
 
+def _wizard_needed() -> bool:
+    """Pre-chequeo rápido: ¿config.json falta/incompleto? (~70ms)
+
+    `setup/__init__.py` importa `setup.wizard` (y todos sus steps → rich)
+    eagerly, así que `from setup.wizard import SetupWizard` costaba
+    ~0.5-0.9s en CADA arranque aunque el wizard nunca corriera. Aquí se
+    carga `config_validator.py` standalone (sin pasar por setup/__init__)
+    y se decide con las mismas constantes — ante cualquier error retorna
+    True (conservador: el wizard real re-valida igual)."""
+    if not CONFIG_FILE.exists():
+        return True
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "_cfg_validator",
+            BASE_DIR / "setup" / "validators" / "config_validator.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cv = mod.ConfigValidator
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            config = json.load(f)
+    except Exception:
+        return True
+    for section in cv.REQUIRED_SECTIONS:
+        section_data = config.get(section, {})
+        if not isinstance(section_data, dict):
+            return True
+        for field in cv.SECTION_REQUIRED_FIELDS.get(section, []):
+            value = str(section_data.get(field, ""))
+            if not value or cv.PLACEHOLDER_PATTERN.search(value):
+                return True
+    return False
+
+
 def _run_setup_wizard_if_needed():
     """Ejecuta el wizard de configuracion si config.json no existe o esta incompleto."""
+    if not _wizard_needed():
+        return
     try:
         from setup.wizard import SetupWizard
         wizard = SetupWizard(CONFIG_FILE, CONFIG_TEMPLATE, console=console if RICH_AVAILABLE else None)
@@ -964,6 +1000,9 @@ def _try_run_tui() -> bool:
         print("⚠️  TUI requiere terminal interactiva (TTY) — usando menú clásico.\n",
               file=sys.stderr)
         return False
+    # feedback inmediato: 'import textual' tarda ~1-4.5s (framework
+    # completo) — sin esta línea la pantalla queda en negro ese tiempo
+    print("⏳ DevSecOps Toolbox — cargando interfaz…", flush=True)
     if not _ensure_textual():
         print("⚠️  TUI no disponible (no se pudo instalar textual) — usando menú clásico.\n")
         print("    (instala textual: pip install 'textual>=8.2.0,<9.0')\n")
