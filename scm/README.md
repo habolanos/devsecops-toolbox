@@ -976,6 +976,7 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-12-08 | **1.9.128** | **Opción 44 (azdo): scope env↔release elegible** — captura: `env:<stg>` coloca el valor scope environment (coma = varios stages), `g` = release; editor (`e`/`v`): `g` mueve a release, `env:<stg>`/`env` mueve a env (validado); `--set VAR=env:STG:VALUE`; `simplify_scope_rules` no consolida vars con scope env explícito. remediator v1.0.7. Tests: +10 |
 | 2026-12-08 | **1.9.127** | **main.py: arranque más rápido II — rich lazy + preload de textual en hilo** — `import main` 1.2s→0.18s (rich ya no se importa a nivel módulo: placeholders + `_init_rich()` solo en la ruta clásica); `import tui.app` (textual ~2s) se precarga en hilo daemon solapado con el init. Total hasta UI ~4.2s→~2.6s warm; splash visible en ~0.25s. main v1.8.41 |
 | 2026-12-08 | **1.9.126** | **main.py: startup más rápido** — `_wizard_needed()` decide sin cargar `setup.wizard` (~0.8s → ~13ms: `setup/__init__` lo importa eagerly con todos los steps); splash visible antes de `import textual` (el framework ~1-4.5s dominaba el arranque). main v1.8.40 |
 | 2026-12-08 | **1.9.125** | **Opción 48 (azdo): stage validador 'Validator'/'Validador'** — mismo fix de la 50: `--validator-stage` lista por coma (default `Validator,Validador`) + `stage_env_any`. (Opción 47 no consulta stage validador — sin cambio). validator v1.0.10. Tests: +3 |

@@ -834,7 +834,10 @@ manual** en vez de descartarse en silencio.
 > colapsada queda `update` ("unifica a nivel release"); con el **mismo**
 > valor las reglas env son redundantes y se reportan como cubiertas. Las
 > reglas `remove` **nunca** se consolidan (un remove release no borra las
-> copias env). Aplica igual a los dos targets: `update.variables` del
+> copias env). Tampoco se consolidan las variables cuyo scope environment
+> fue pedido explícitamente (`env:<stg>` en la captura o
+> `--set VAR=env:stg:valor`) — la elección del usuario prevalece. Aplica
+> igual a los dos targets: `update.variables` del
 > template de definición y `update.global_vars` del template de release.
 > Cubre paridad, contenido, `--set`, `--tbd` y valores capturados en el
 > ciclo interactivo (un solo valor para varios stages → scope release).
@@ -881,7 +884,10 @@ Convención: `+` add, `~` update, `-` remove; `@<stage>` scope environment o
    de release (opción 42) la aplica al snapshot y en la definición es no-op.
    Solo queda "manual" si la variable no existe en ninguna de las dos.
 4. Las variables sin valor fuente pasan por el ciclo de valores pendientes
-   (Enter = `TBD`, texto = valor, `e` = eliminar, `i` = ignorar).
+   (Enter = `TBD`, texto = valor con el scope del pendiente, `g`/`release:<v>`
+   = scope **release** — una sola regla, `env:<stg>`/`env` = scope
+   **environment** en el/los stage(s) — coma para varios, `e` = eliminar,
+   `i` = ignorar).
 5. Se muestra el **Resumen FINAL de cambios** y el menú de confirmación.
 
 #### Menú de confirmación
@@ -904,7 +910,9 @@ Convención: `+` add, `~` update, `-` remove; `@<stage>` scope environment o
 Dentro del editor (`e`/`v`), cada ajuste acepta: `Enter` = conservar, texto =
 reemplazar valor (en un `remove` revierte a `update`), `e` = eliminar la variable,
 `i` = descartar el ajuste, `k` = toggle `isSecret` (marcar 🔒 / desmarcar 🔓;
-no aplica a `remove`).
+no aplica a `remove`), `g`/`release` = **mover a scope release** y
+`env:<stg>`/`env` = **mover a scope environment** (coma = una regla por stage;
+el stage se valida contra los environments de la definición).
 
 #### Opción `[r]` — Recargar ajustes candidatos
 
@@ -1923,6 +1931,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-08 | 1.9.128 | **Opción 44: scope env↔release elegible en captura y editor** — las entradas manuales de vars a nivel pipeline se asumían release y no había forma de mover una regla de scope. Captura: nuevo comando `env:<stg>`/`env` (pide valor → scope environment en el/los stage(s), coma = varios); `g`/`release:<v>` = release; scopes excluyentes. `build_actionables` acepta `env_scopes {var:[stages]}` → `user_value_rule` emite una regla env por stage (dedupe `(var,stage)`); `simplify_scope_rules` nunca consolida vars en env_scopes. Editor (`e`/`v`): `g`/`release` mueve a scope release, `env:<stg>`/`env` mueve a environment (validado contra envs de la def). CLI: `--set VAR=env:STG[,STG2]:VALUE`. remediator v1.0.7. Tests: +10 (149 módulo) | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-08 | 1.9.125 | **Opción 48: stage validador 'Validator' y 'Validador'** — mismo fix de la 50 en `azdo_prod_preinstall_validator`: `--validator-stage` acepta lista por coma (default `Validator,Validador`), `stage_env_any` resuelve el primero existente (`validator_stage` en la fila). Opción 47 no consulta stage validador — sin cambio. validator v1.0.10. Tests: +3 | `scm/azdo/azdo_prod_preinstall_validator.py`, `scm/tests/unit/test_prod_preinstall_validator.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-08 | 1.9.124 | **Opción 50: stage validador 'Validator' y 'Validador'** — pipelines que nombran el stage `Validador` no se encontraban (solo se buscaba `Validator`); `--validator-stage` acepta lista por coma (default `Validator,Validador`), `stage_env_any` resuelve el primero existente, `stage_tasks_snapshot` cubre ambos. diagnostic v1.8.33. Tests: +4 | `scm/azdo/azdo_release_diagnostic.py`, `scm/tests/unit/test_azdo_release_diagnostic.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-05 | 1.9.123 | **Opción 44: fix consolidación env→release exige MISMO valor en todos los stages** — stage con var env a valor distinto ya no cuenta como cubierto (def 3361: `KSA`/`GSA`/`artifact.*` QA `*-qa` vs Staging `*-stag` colapsaban a release con el valor de QA); bloquea + nota `valor distinto` en manual. remediator v1.0.6. Tests: +3 | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |

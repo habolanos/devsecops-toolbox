@@ -1730,3 +1730,122 @@ class TestSimplifyScopeRules:
             _parity_v("Production", "x", "Develop")])
         assert len(a["summary"]) == 1
         assert "release" in a["summary"][0]
+
+
+class TestEnvScopeChoice:
+    """Elección explícita de scope environment: captura 'env:<stg>',
+    editor 'g'/'env:<stg>' y exención de consolidación env->release."""
+
+    def test_collect_pending_env_scope_command(self):
+        """'env:<stg>' pide valor y coloca el valor en scope env."""
+        actionables = {"pending": {"tk": {"scope": "release",
+                                          "stages": []}}}
+        env_scopes = {}
+        answers = iter(["env:Production,QA", "v1"])
+        values, _ = rem.collect_pending_values(
+            actionables, prompt_fn=lambda p: next(answers),
+            env_scopes=env_scopes)
+        assert values["tk"] == "v1"
+        assert env_scopes == {"tk": ["Production", "QA"]}
+
+    def test_collect_pending_env_scope_bare_env_prompts_stage(self):
+        """'env' solo -> pide stage(s) y luego el valor."""
+        actionables = {"pending": {"tk": {"scope": "release",
+                                          "stages": []}}}
+        env_scopes = {}
+        answers = iter(["env", "QA", "v1"])
+        values, _ = rem.collect_pending_values(
+            actionables, prompt_fn=lambda p: next(answers),
+            env_scopes=env_scopes)
+        assert values["tk"] == "v1" and env_scopes == {"tk": ["QA"]}
+
+    def test_collect_pending_env_scope_clears_rel_scope(self):
+        """env:<stg> saca la var de rel_scopes (scopes excluyentes)."""
+        actionables = {"pending": {"tk": {"scope": "release",
+                                          "stages": []}}}
+        rel_scopes = {"tk"}
+        env_scopes = {}
+        answers = iter(["env:QA", "v1"])
+        rem.collect_pending_values(
+            actionables, prompt_fn=lambda p: next(answers),
+            rel_scopes=rel_scopes, env_scopes=env_scopes)
+        assert rel_scopes == set() and env_scopes == {"tk": ["QA"]}
+
+    def test_collect_pending_g_clears_env_scope(self):
+        """'g' saca la var de env_scopes (scopes excluyentes)."""
+        actionables = {"pending": {"tk": {"scope": "environment",
+                                          "stages": ["QA"]}}}
+        rel_scopes = set()
+        env_scopes = {"tk": ["QA"]}
+        answers = iter(["g", "v1"])
+        rem.collect_pending_values(
+            actionables, prompt_fn=lambda p: next(answers),
+            rel_scopes=rel_scopes, env_scopes=env_scopes)
+        assert rel_scopes == {"tk"} and env_scopes == {}
+
+    def test_env_scopes_emit_env_rules_for_pipeline_pending(self):
+        """Var nivel pipeline + env_scopes -> reglas env (no release)."""
+        definition = {"environments": [
+            {"name": "Production", "variables": {}},
+            {"name": "QA", "variables": {}}],
+            "variables": {"SECURE_FILE_NAME": {"value": ""}}}
+        a = rem.build_actionables(definition, [
+            _v("STAGE_VARIABLES", "(nivel pipeline)", "SECURE_FILE_NAME")],
+            values={"SECURE_FILE_NAME": "sa.json"},
+            env_scopes={"SECURE_FILE_NAME": ["Production", "QA"]})
+        env = [r for r in a["rules"] if r["scope"] == "environment"]
+        assert {r["stage"] for r in env} == {"Production", "QA"}
+        assert all(r["value"] == "sa.json" for r in env)
+        assert not [r for r in a["rules"] if r["scope"] == "release"]
+
+    def test_env_scopes_exempt_from_release_collapse(self):
+        """Cobertura total + mismo valor NO colapsa vars en env_scopes."""
+        definition = {"environments": [
+            {"name": "Production", "variables": {}},
+            {"name": "QA", "variables": {}}]}
+        rules = [
+            {"name": "cfg", "action": "add", "scope": "environment",
+             "stage": "Production", "value": "v"},
+            {"name": "cfg", "action": "add", "scope": "environment",
+             "stage": "QA", "value": "v"}]
+        out = simplify_scope_rules(rules, definition,
+                                   env_scopes={"cfg": ["Production", "QA"]})
+        assert len(out) == 2
+        assert all(r["scope"] == "environment" for r in out)
+        # control: sin env_scopes sí colapsa
+        out2 = simplify_scope_rules(rules, definition)
+        assert len(out2) == 1 and out2[0]["scope"] == "release"
+
+    def test_editor_g_moves_to_release_scope(self):
+        rules = [{"name": "V", "action": "add", "scope": "environment",
+                  "stage": "QA", "value": "1"}]
+        out = rem.edit_rules(rules, prompt_fn=lambda p: "g",
+                             env_names=["QA"])
+        assert out[0]["scope"] == "release"
+        assert "stage" not in out[0]
+        assert "scope release" in out[0]["note"]
+
+    def test_editor_env_command_moves_to_env_scope(self):
+        rules = [{"name": "V", "action": "update", "scope": "release",
+                  "value": "1"}]
+        out = rem.edit_rules(rules, prompt_fn=lambda p: "env:QA",
+                             env_names=["QA", "Production"])
+        assert out[0]["scope"] == "environment"
+        assert out[0]["stage"] == "QA"
+
+    def test_editor_env_command_multiple_stages(self):
+        rules = [{"name": "V", "action": "update", "scope": "release",
+                  "value": "1"}]
+        out = rem.edit_rules(
+            rules, prompt_fn=lambda p: "env:QA,Production",
+            env_names=["QA", "Production"])
+        assert [r["stage"] for r in out] == ["QA", "Production"]
+        assert all(r["scope"] == "environment" for r in out)
+
+    def test_editor_env_command_invalid_stage_keeps_rule(self):
+        rules = [{"name": "V", "action": "update", "scope": "release",
+                  "value": "1"}]
+        answers = iter(["env:Nope", ""])
+        out = rem.edit_rules(rules, prompt_fn=lambda p: next(answers),
+                             env_names=["QA"])
+        assert out[0]["scope"] == "release"
