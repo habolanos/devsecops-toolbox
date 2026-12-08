@@ -976,6 +976,7 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-12-08 | **1.9.125** | **Opción 48 (azdo): stage validador 'Validator'/'Validador'** — mismo fix de la 50: `--validator-stage` lista por coma (default `Validator,Validador`) + `stage_env_any`. (Opción 47 no consulta stage validador — sin cambio). validator v1.0.10. Tests: +3 |
 | 2026-12-08 | **1.9.124** | **Opción 50 (azdo): stage validador 'Validator'/'Validador'** — `--validator-stage` acepta lista por coma (default `Validator,Validador`), `stage_env_any` usa el primero que exista; tasks snapshot cubre ambos nombres. diagnostic v1.8.33. Tests: +4 |
 | 2026-12-05 | **1.9.123** | **Opción 44 (azdo): fix consolidación env→release exige mismo valor** — stage con la var env a valor DISTINTO ya no cuenta como cubierto (def 3361: QA `*-qa` vs Staging `*-stag` colapsaba con 3 reglas); valor distinto bloquea + nota manual. remediator v1.0.6. Tests: +3 |
 | 2026-12-05 | **1.9.122** | **Opción 44 (azdo): reglas con variable nombrada entran a captura** — violaciones como `BRANCH_CONFIG` (`branchConfig` no autorizada) ya no iban solo a manual: entran a `pending` y admiten valor env, `g`/`release:<v>` → regla `scope=release`, `e` eliminar, `i` manual; nivel pipeline → regla release. remediator v1.0.5. Tests: +6 |

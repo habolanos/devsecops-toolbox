@@ -326,6 +326,33 @@ def test_prod_not_installed():
     assert pv.prod_installed({"deploySteps": []}) is False
 
 
+def test_stage_env_any_fallback_validador():
+    """Pipeline con stage 'Validador' (sin 'Validator') → se resuelve
+    el segundo nombre de la lista."""
+    rel = _rel(envs=[{"name": "Production", "status": "notStarted",
+                      "deploySteps": []},
+                     {"name": "Validador", "status": "succeeded",
+                      "deploySteps": [{"attempt": 1}]}])
+    env, name = pv.stage_env_any(rel, ["Validator", "Validador"])
+    assert env is not None and name == "Validador"
+
+
+def test_stage_env_any_prefers_first_match():
+    """Con ambos presentes gana el primero de la lista (Validator)."""
+    rel = _rel()   # ya trae 'Validator'
+    rel["environments"].append(
+        {"name": "Validador", "status": "succeeded", "deploySteps": []})
+    env, name = pv.stage_env_any(rel, ["Validator", "Validador"])
+    assert env["name"] == "Validator" and name == "Validator"
+
+
+def test_stage_env_any_none_found():
+    rel = _rel(envs=[{"name": "Production", "status": "notStarted",
+                      "deploySteps": []}])
+    env, name = pv.stage_env_any(rel, ["Validator", "Validador"])
+    assert env is None and name == "Validator"
+
+
 def test_stage_env_por_nombre_normalizado():
     rel = _rel()
     assert pv.stage_env(rel, "production") is not None

@@ -54,7 +54,7 @@ except ImportError:
     RICH = False
     console = None
 
-__version__ = "1.0.9"
+__version__ = "1.0.10"
 __author__ = "Harold Adrian"
 
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
@@ -96,8 +96,10 @@ def get_args() -> argparse.Namespace:
                    help="Rama master del artifact Git del CD (default: master)")
     p.add_argument("--prod-stage", default="Production",
                    help="Nombre del stage de produccion (default: Production)")
-    p.add_argument("--validator-stage", default="Validator",
-                   help="Nombre del stage validador (default: Validator)")
+    p.add_argument("--validator-stage", default="Validator,Validador",
+                   help="Nombre(s) del stage validador separados por coma "
+                        "— se usa el primero que exista en el release "
+                        "(default: Validator,Validador)")
     p.add_argument("--top-releases", type=int, default=10,
                    help="Releases recientes a revisar por CD (default: 10; "
                         "0 = todos)")
@@ -382,6 +384,19 @@ def stage_env(rel: Dict, stage_name: str) -> Optional[Dict]:
         if normalize_name(env.get("name", "")) == target:
             return env
     return None
+
+
+def stage_env_any(rel: Dict,
+                  stage_names: List[str]) -> Tuple[Optional[Dict], str]:
+    """Primer environment que coincide con alguno de los nombres dados
+    (p.ej. pipelines con stage 'Validator' vs 'Validador').
+    Retorna (env, nombre_usado) o (None, primer nombre)."""
+    names = [s for s in stage_names if s]
+    for name in names:
+        env = stage_env(rel, name)
+        if env is not None:
+            return env, name
+    return None, (names[0] if names else "")
 
 
 def stage_snapshot(rel: Dict) -> List[Tuple[str, str, str]]:
@@ -744,6 +759,9 @@ def process_cd(org, project, cd, def_detail, args, headers, repos_by_id,
         candidates = [r for r in releases
                       if release_is_candidate(r, args)]
 
+    vnames = [s.strip() for s in (args.validator_stage or "")
+              .split(",") if s.strip()]
+
     for rel in candidates:
         prod_env = stage_env(rel, args.prod_stage)
         build_art, git_arts = extract_artifacts(rel)
@@ -763,8 +781,9 @@ def process_cd(org, project, cd, def_detail, args, headers, repos_by_id,
                                     src_gi["commit"], headers, args.debug,
                                     target_branch=args.master_branch)
 
-        # Validator: logs de tareas (si existe / fue ejecutado)
-        validator_env = stage_env(rel, args.validator_stage)
+        # Validator (o 'Validador' — depende del pipeline): logs de
+        # tareas (si existe / fue ejecutado)
+        validator_env, vname = stage_env_any(rel, vnames)
         validator_ran = bool(validator_env
                               and (validator_env.get("deploySteps") or []))
         violations, log_errors = ([], [])
@@ -806,6 +825,7 @@ def process_cd(org, project, cd, def_detail, args, headers, repos_by_id,
             "rb_props_commit": rb["props_commit"],
             "rb_valid": rb["valid"],
             "validator_ran": validator_ran,
+            "validator_stage": vname,
             "violations": violations,
             "log_errors": log_errors,
             "prod_status": prod_status,
