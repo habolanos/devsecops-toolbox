@@ -91,8 +91,10 @@ def get_args() -> argparse.Namespace:
     p.add_argument("--org",
                    default="https://dev.azure.com/Coppel-Retail")
     p.add_argument("--project", default="Cadena_de_Suministros")
-    p.add_argument("--validator-stage", default="Validator",
-                   help="Stage validador (default: Validator)")
+    p.add_argument("--validator-stage", default="Validator,Validador",
+                   help="Stage(s) validador separados por coma — se usa "
+                        "el primero que exista en el release (default: "
+                        "Validator,Validador)")
     p.add_argument("--properties-repo", default="",
                    help="Hint del repo de properties (default autodetect)")
     p.add_argument("--branch", default="master",
@@ -260,6 +262,19 @@ def stage_env(rel: Dict, stage_name: str) -> Optional[Dict]:
     return None
 
 
+def stage_env_any(rel: Dict,
+                  stage_names: List[str]) -> Tuple[Optional[Dict], str]:
+    """Primer environment que coincide con alguno de los nombres dados
+    (p.ej. pipelines con stage 'Validator' vs 'Validador').
+    Retorna (env, nombre_usado) o (None, primer nombre)."""
+    names = [s for s in stage_names if s]
+    for name in names:
+        env = stage_env(rel, name)
+        if env is not None:
+            return env, name
+    return None, (names[0] if names else "")
+
+
 def stage_snapshot(rel: Dict) -> List[Tuple[str, str]]:
     return [(e.get("name", "?"), e.get("status", ""))
             for e in rel.get("environments", []) or []]
@@ -296,10 +311,11 @@ def release_tasks(rel: Dict) -> List[Dict[str, str]]:
 
 
 def stage_tasks_snapshot(rel: Dict,
-                         stages=("validator", "production")
+                         stages=("validator", "validador", "production")
                          ) -> List[Dict[str, Any]]:
-    """Definición de las tasks de los stages dados (Validator/Production)
-    desde deployPhasesSnapshot.workflowTasks — incluye inputs/script."""
+    """Definición de las tasks de los stages dados (Validator/Validador/
+    Production) desde deployPhasesSnapshot.workflowTasks — incluye
+    inputs/script."""
     out = []
     wanted = {s.lower() for s in stages}
     for env in rel.get("environments", []) or []:
@@ -787,8 +803,11 @@ def diagnose_release(org: str, project: str, rel: Dict, headers,
                                and cid.lower()
                                == src_gi["commit"].lower())})
 
-    # ── Log del Validator ──
-    venv = stage_env(detail, args.validator_stage)
+    # ── Log del Validator (o 'Validador' — depende del pipeline) ──
+    vnames = [s.strip() for s in (args.validator_stage or "")
+              .split(",") if s.strip()]
+    venv, vname = stage_env_any(detail, vnames)
+    out["validator_stage"] = vname
     texts, log_errors = validator_log_texts(detail, venv, headers,
                                             args.debug)
     vinfo = aggregate_validator(texts)
@@ -1645,7 +1664,7 @@ def main() -> int:
            f"Build: {install['build_number']} "
            f"(id {install['build_id']})")
     if not install["validator_ran"]:
-        _print(f"  [yellow]⚠ Stage '{args.validator_stage}' sin log "
+        _print(f"  [yellow]⚠ Stage(s) '{args.validator_stage}' sin log "
                f"disponible — campos derivados: N/A[/]")
     for name in install["validator_errors"]:
         _print(f"  [yellow]⚠ log no legible: {name}[/]")

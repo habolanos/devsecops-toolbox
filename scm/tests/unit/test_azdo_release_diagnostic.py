@@ -328,3 +328,40 @@ def test_vsrm_and_helpers():
     assert rd._short("abcdef12345", 6) == "abcdef"
     assert rd.stage_env(_release(), "Validator") is not None
     assert rd.stage_env(_release(), "Nope") is None
+
+
+def test_stage_env_any_fallback_validador():
+    """Pipeline con stage 'Validador' (sin 'Validator') → se resuelve
+    el segundo nombre de la lista."""
+    rel = _release(validator=False)
+    rel["environments"].append(
+        {"name": "Validador", "status": "succeeded", "deploySteps": []})
+    env, name = rd.stage_env_any(rel, ["Validator", "Validador"])
+    assert env is not None and name == "Validador"
+
+
+def test_stage_env_any_prefers_first_match():
+    """Con ambos presentes gana el primero de la lista (Validator)."""
+    rel = _release()   # ya trae 'Validator'
+    rel["environments"].append(
+        {"name": "Validador", "status": "succeeded", "deploySteps": []})
+    env, name = rd.stage_env_any(rel, ["Validator", "Validador"])
+    assert env["name"] == "Validator" and name == "Validator"
+
+
+def test_stage_env_any_none_found():
+    rel = _release(validator=False)
+    env, name = rd.stage_env_any(rel, ["Validator", "Validador"])
+    assert env is None and name == "Validator"
+
+
+def test_stage_tasks_snapshot_covers_validador():
+    """El snapshot de tasks también recoge el stage 'Validador'."""
+    rel = _release(validator=False)
+    rel["environments"].append({
+        "name": "Validador", "status": "succeeded",
+        "deployPhasesSnapshot": [{"workflowTasks": [
+            {"name": "Obtener commit Properties", "version": "2.*",
+             "enabled": True, "inputs": {"script": "git log"}}]}]})
+    tasks = rd.stage_tasks_snapshot(rel)
+    assert any(t["stage"] == "Validador" for t in tasks)
