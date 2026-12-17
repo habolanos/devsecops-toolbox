@@ -13,6 +13,7 @@ devsecops-toolbox/scm/azdo/
 ├── azdo_pr_pipeline_analyzer.py   # Herramienta 1b — Análisis PRs multi-rama + CD + releases
 ├── azdo_pr_abandoner.py           # Opción 53 — Abandonar PRs por IDs (csv)
 ├── azdo_secret_yaml_manager.py    # Opción 54 — Secret.yaml Manager (crea/valida secret.yaml en properties)
+├── azdo_branches_to_delete.py     # Opción 55 — JSON branches_to_delete (rama → commit_id)
 ├── azdo_branch_policy_checker.py  # Herramienta 2 — Auditoría de políticas de ramas
 ├── azdo_release_cd_health.py      # Herramienta 3 — Score de salud de Release Pipelines
 ├── azdo_pipeline_drift.py         # Herramienta 4 — Detección de drift en pipelines CD
@@ -1843,6 +1844,75 @@ Permisos PAT: `Code (Read & Write)` + `Release (Read)`. Tests: `scm/tests/unit/t
 
 ---
 
+### 21 · Branches To Delete Resolver — opción 55
+
+`azdo_branches_to_delete.py` genera el JSON con estructura
+`branches_to_delete` a partir del nombre del repositorio y la lista de ramas.
+Cada rama se resuelve a su `commit_id` (`objectId`) — la entrada típica para
+borrar ramas con la **Update Refs API** de AzDO (`POST …/refs` con
+`newObjectId = 0000…`).
+
+#### Flujo
+
+1. `GET _apis/git/repositories` → resuelve el nombre del repo (`--repo`
+   exacto o substring único, case-insensitive).
+2. `GET …/repositories/{id}/refs?filter=heads/` → **una sola llamada por
+   repo** → mapa `rama → {name real, commit_id}`.
+3. Filtra por la lista pedida (match case-insensitive, el `name` en el JSON
+   sale con el case real de la API); las no encontradas se reportan como
+   advertencia.
+4. Escribe `outcome/branches_to_delete_<ts>.json` (o `--out <ruta>`) e
+   imprime el JSON por stdout (omitible con `--quiet`).
+
+#### Salida
+
+```json
+{
+    "organization": "Coppel-Retail",
+    "project": "Cadena_de_Suministros",
+    "repositories": [
+        {
+            "name": "ps-om-com-orful-fulfillmentrequest-outbox",
+            "branches_to_delete": [
+                {"name": "feature/x", "commit_id": "8a16…"},
+                {"name": "task/y",    "commit_id": "74ba…"}
+            ]
+        }
+    ]
+}
+```
+
+#### Argumentos
+
+| Argumento | Requerido | Default | Descripción |
+|---|---|---|---|
+| `--pat` | — | `azdo.pat` en config.json | PAT con permiso `Code (Read)` |
+| `--org` | — | `https://dev.azure.com/Coppel-Retail` | URL de la organización |
+| `--project` | — | `Cadena_de_Suministros` | Nombre del proyecto |
+| `--repo` / `-r` | — | se pregunta | Repositorio (exacto o substring único) |
+| `--branches` / `-b` | — | se pregunta | Ramas separadas por coma |
+| `--input` / `-i` | — | — | JSON multi-repo: `[{"name":"r","branches":[…]}]` o `{"repositories":[…]}`; también acepta re-input de un output previo |
+| `--out` / `-o` | — | `outcome/` | Ruta del JSON de salida |
+| `--strict` | — | `false` | Exit 1 si alguna rama no se encontró |
+| `--quiet` | — | `false` | No imprimir el JSON por stdout |
+
+#### Uso
+
+```bash
+# Un repo + lista de ramas
+python azdo_branches_to_delete.py --repo ps-om-com-x --branches "feature/a,task/b"
+
+# Multi-repo desde archivo
+python azdo_branches_to_delete.py --input plan.json
+
+# Interactivo (pregunta repo y ramas)
+python azdo_branches_to_delete.py
+```
+
+Permisos PAT: `Code (Read)`. Tests: `scm/tests/unit/test_azdo_branches_to_delete.py` (17).
+
+---
+
 ## API REST de Azure DevOps
 
 | Recurso | Versión API |
@@ -1931,6 +2001,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-16 | 1.9.130 | **Opción 55: Branches To Delete Resolver** — nuevo `azdo_branches_to_delete.py`: genera el JSON `{organization, project, repositories:[{name, branches_to_delete:[{name, commit_id}]}]}` a partir del repo y la lista de ramas. Resuelve `commit_id` = `objectId` de `refs?filter=heads/` en UNA llamada por repo; repo por nombre exacto o substring único, ramas case-insensitive con case real de la API, faltantes como advertencia. Input: `--repo`+`--branches`, spec multi-repo `--input` (también re-input de un output previo) o prompts; salida `outcome/branches_to_delete_<ts>.json` + stdout (`--quiet`), `--strict` exit 1 con faltantes. Registrado en launcher grupo `policy`. v1.0.0. Tests: +17 | `scm/azdo/azdo_branches_to_delete.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_branches_to_delete.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-08 | 1.9.128 | **Opción 44: scope env↔release elegible en captura y editor** — las entradas manuales de vars a nivel pipeline se asumían release y no había forma de mover una regla de scope. Captura: nuevo comando `env:<stg>`/`env` (pide valor → scope environment en el/los stage(s), coma = varios); `g`/`release:<v>` = release; scopes excluyentes. `build_actionables` acepta `env_scopes {var:[stages]}` → `user_value_rule` emite una regla env por stage (dedupe `(var,stage)`); `simplify_scope_rules` nunca consolida vars en env_scopes. Editor (`e`/`v`): `g`/`release` mueve a scope release, `env:<stg>`/`env` mueve a environment (validado contra envs de la def). CLI: `--set VAR=env:STG[,STG2]:VALUE`. remediator v1.0.7. Tests: +10 (149 módulo) | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-08 | 1.9.125 | **Opción 48: stage validador 'Validator' y 'Validador'** — mismo fix de la 50 en `azdo_prod_preinstall_validator`: `--validator-stage` acepta lista por coma (default `Validator,Validador`), `stage_env_any` resuelve el primero existente (`validator_stage` en la fila). Opción 47 no consulta stage validador — sin cambio. validator v1.0.10. Tests: +3 | `scm/azdo/azdo_prod_preinstall_validator.py`, `scm/tests/unit/test_prod_preinstall_validator.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |
 | 2026-12-08 | 1.9.124 | **Opción 50: stage validador 'Validator' y 'Validador'** — pipelines que nombran el stage `Validador` no se encontraban (solo se buscaba `Validator`); `--validator-stage` acepta lista por coma (default `Validator,Validador`), `stage_env_any` resuelve el primero existente, `stage_tasks_snapshot` cubre ambos. diagnostic v1.8.33. Tests: +4 | `scm/azdo/azdo_release_diagnostic.py`, `scm/tests/unit/test_azdo_release_diagnostic.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |

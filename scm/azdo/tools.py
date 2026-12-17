@@ -541,12 +541,20 @@ TOOLS: Dict = {
         "group":       "updatepipe",
         "status":      "ready",
     },
-    "53": {
+    "1c": {
         "name":        "PR Abandoner",
         "description": "Abandona (cancela) Pull Requests por ID separados por coma — PATCH status=abandoned por repo (AzDO no permite eliminar PRs; un abandonado puede reactivarse). Skipea los ya abandoned/completed; soporta --dry-run y --yes.",
         "path":        "azdo_pr_abandoner.py",
         "args":        ["--pat", "--org", "--project", "--pr-ids", "--dry-run", "--yes"],
         "group":       "pr",
+        "status":      "ready",
+    },
+    "55": {
+        "name":        "Branches To Delete Resolver",
+        "description": "Genera el JSON branches_to_delete ({organization, project, repositories:[{name, branches_to_delete:[{name, commit_id}]}]}) a partir del repo y la lista de ramas — resuelve cada rama a su objectId con UNA llamada refs?filter=heads/ por repo. Es el input para borrar ramas vía Update Refs API (newObjectId=0000…). Soporta --repo/--branches, spec multi-repo con --input, prompts interactivos y --strict.",
+        "path":        "azdo_branches_to_delete.py",
+        "args":        ["--pat", "--org", "--project", "--repo", "--strict", "--debug"],
+        "group":       "policy",
         "status":      "ready",
     },
     "_system_options": {

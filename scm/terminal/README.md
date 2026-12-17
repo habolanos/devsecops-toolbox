@@ -27,6 +27,8 @@ devsecops-toolbox/scm/terminal/
 ├── azdo_check_scm_inspection/        # Script 10 — Violaciones del stage SCM Inspection (AzDO)
 │   └── inspection_errors.sh
 ├── gke-failed-pods-scaler.sh         # Script 11 — Pods con falla activa → escalar a cero (GKE)
+├── healthcheck/                      # Pruebas de salud HTTP (standalone)
+│   └── test-nettools.sh              #   Pod jrecord/nettools: loop curl x50 inline + --resolve
 ├── config.json.template              # Plantilla de configuración
 └── outcome/                          # Carpeta de reportes exportados (.txt)
 ```
@@ -334,12 +336,30 @@ script como fallback.
 > **Requisitos**: `bash` 4+, `kubectl`, `jq` (y `timeout` opcional para
 > acotar el listado de pods).
 
+### `healthcheck/` — Prueba de salud HTTP desde pod ⭐ Nuevo
+
+`test-nettools.sh` es un comando standalone (no registrado en el launcher):
+levanta un pod temporal `jrecord/nettools` en el namespace `oms` y ejecuta un
+**loop de 50 peticiones curl inline** (`bash -c` completo en el `kubectl run`,
+sin archivos externos). Por petición imprime código HTTP y latencia; al final
+`OK=<n> FAIL=<n>`. La variable `RESOLVE` fija el hostname a una IP concreta
+(`curl --resolve host:443:ip`) conservando SNI/Host — útil para probar un
+ingress/nodo específico detrás del DNS.
+
+```bash
+# editar URL/RESOLVE dentro del bash -c y ejecutar:
+bash healthcheck/test-nettools.sh
+```
+
+> Requisitos: `kubectl` autenticado; el pod debe tener `curl`.
+
 ---
 
 ## Historial de cambios
 
 | Fecha | Versión | Cambio | Archivos |
 |-------|---------|--------|---------|
+| 2026-12-16 | 1.0.12 | **`healthcheck/test-nettools.sh` — loop curl x50 inline en pod** — comando standalone que levanta un pod temporal `jrecord/nettools` (ns `oms`) y ejecuta un loop de 50 peticiones curl dentro del `bash -c` del `kubectl run` (sin archivos externos): imprime `OK`/`FAIL` + código + tiempo por petición y el conteo final. Variables editables `URL` y `RESOLVE` (este último = `curl --resolve host:443:ip`, fija el host a una IP conservando SNI/Host para probar un ingress/nodo específico). | `healthcheck/test-nettools.sh`, `README.md` |
 | 2026-11-30 | 1.0.10 | **Script 8: instala los requirements Python (fix TUI no cargaba)** — nuevo paso 3/11 en `install-devops-tools.sh`: instala el núcleo del launcher/TUI (`rich`, `textual`, `requests`, `pyyaml`) y luego **todos** los `requirements*.txt` del repo (`find` desde la raíz, continúa si alguno falla). Detecta `EXTERNALLY-MANAGED` (PEP 668, Ubuntu ≥23.04) y agrega `--user --break-system-packages` — sin esto `pip install` abortaba el script y `_ensure_textual()` fallaba en runtime, cayendo silenciosamente al menú clásico ("no les carga el nuevo entorno"). Validación final suma `Python rich`/`textual`. Además `_ensure_textual()` (main.py) reintenta con esos flags. main.py v1.8.39. Tests: +2 | `operation_setup_initial/install-devops-tools.sh`, `scm/main.py`, `scm/tests/unit/test_main.py`, `README.md` |
 | 2026-12-01 | 1.0.11 | **Script 7 (límites): selección de proyecto(s) GCP** — la opción 7 ahora pide proyecto(s) como la opción 1 de GCP: equipos de `config.json` (`gcp.service_accounts_reporter.projects`), alias equipo/ambiente, `ALL` o IDs por coma (vacío = todo `config.env`). El prompt reusa los helpers de `scm/gcp/tools.py` — cargados vía `_load_gcp_project_helpers()` con importlib por ruta para evitar la colisión del módulo `tools`. `deployments_info.sh` filtra `CLUSTERS` por `PROJECT_ID` (2º campo `_`); proyectos sin entradas en `config.env` se descubren con `gcloud container clusters list --project <id>` — ya no es obligatorio listar cada clúster manualmente. Acepta args posicionales o env `GCP_PROJECTS`; sin clústeres → `exit 1`. tools.py v1.8.37. Tests: +6 | `scm/terminal/tools.py`, `check_cluster_memory_cpu_limits/deployments_info.sh`, `check_cluster_memory_cpu_limits/config.env`, `check_cluster_memory_cpu_limits/README.md`, `scm/tests/unit/test_terminal_tools.py`, `README.md` |
 | 2026-12-01 | 1.0.10 | **Script 7 (límites): fix `config.env: No such file or directory`** — `deployments_info.sh` hacía `source "config.env"` y `python3 history_limits_v3.py` con rutas relativas al CWD, pero el launcher lo invoca `bash <path>` desde el CWD del launcher → fallaba en línea 5. Ahora resuelve `SCRIPT_DIR` desde `BASH_SOURCE` (mismo patrón de `inspection_errors.sh`), sourcea `$SCRIPT_DIR/config.env` y llama `$SCRIPT_DIR/history_limits_v3.py`. Las salidas (`limits_analysis.log`, `deployments_yaml/`, `reporte_recursos_*.xlsx`) van a `<outcome>/check_cluster_memory_cpu_limits/` (`DEVSECOPS_OUTPUT_DIR` → `scm/outcome`) en vez del CWD. Tests: +5 (`test_terminal_tools.py`). | `check_cluster_memory_cpu_limits/deployments_info.sh`, `check_cluster_memory_cpu_limits/README.md`, `scm/tests/unit/test_terminal_tools.py`, `README.md` |
