@@ -1,0 +1,180 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# PROFILE — Spring Boot genérico en GKE (base para extends de equipo)
+#
+# Perfil base: checks comunes a cualquier API Spring Boot desplegada en GKE.
+# Un perfil de equipo puede heredarlo y solo añadir/afinar sus checks:
+#
+#   profile:
+#     id: springboot-java21-oms-gcp
+#     extends: springboot-generic-gcp        # id o archivo de este dir
+#   inputs:
+#     props_branch: master
+#   checks:
+#     - id: GEN-PROP-001                     # mismo id → override del check
+#       assert: {operator: equals, value: develop}
+#
+# Los `inputs:` se referencian como $(input.<nombre>) en args/assert/fix y
+# se sobreescriben desde CLI: --set props_branch=develop / --inputs ovr.yaml
+# ═══════════════════════════════════════════════════════════════════════════
+
+profile:
+  id: springboot-generic-gcp
+  title: "Spring Boot genérico — GKE"
+  version: "1.0.0"
+  schema_version: "1"
+  description: >
+    Base para perfiles de APIs Spring Boot en GKE: variables de deploy,
+    stage Validator, secrets, comandos externos y paridad install↔rollback.
+  owner: "SCM-Teams"
+
+inputs:
+  secure_file_var: SECURE_FILE_NAME     # var release con el secure file
+  props_branch: master                  # rama esperada del repo properties
+  max_inline_chars: 1000                # límite de script inline en tasks
+
+match:
+  - pipeline_name_regex: "(?i)springboot|java"
+    weight: 3
+    reason: "nombre del pipeline sugiere Spring Boot/Java"
+  - has_stage_any: ["Validator", "Validador"]
+    weight: 2
+
+require_stages:
+  functional_min: 1
+
+checks:
+
+  - id: GEN-VAR-001
+    title: "Secure file variable definida y no vacía"
+    severity: HIGH
+    category: variables
+    rule: STAGE_VARIABLES
+    source: release_variable
+    args: {name: "$(input.secure_file_var)"}
+    assert: {operator: not_empty}
+    fix:
+      action: set_variable
+      scope: release
+      hint: "Variable del secure file que consume la validación"
+
+  - id: GEN-VAR-002
+    title: "RELEASE_ID presente y coincide con el release evaluado"
+    severity: MEDIUM
+    category: variables
+    rule: STAGE_VARIABLES
+    source: release_variable
+    args: {name: RELEASE_ID}
+    assert: {operator: equals_value, value: "$(release_id)"}
+    fix:
+      action: set_variable
+      scope: release
+      value: "$(release_id)"
+
+  - id: GEN-VAR-003
+    title: "Ninguna variable 'settable at release time' (allowOverride)"
+    severity: MEDIUM
+    category: variables
+    rule: RULE_5_OVERRIDE
+    source: release_variable
+    args: {flag: allowOverride}
+    assert: {operator: none_true}
+    fix: {action: block_override}
+
+  - id: GEN-SEC-001
+    title: "Vars con patrón secreto marcadas isSecret en stages funcionales"
+    severity: HIGH
+    category: secrets
+    rule: RULE_1_SECRET
+    source: env_variable
+    args:
+      name_regex: "(PASS|PASSWORD|PWD|TOKEN|SECRET|GSA|KSA|KEY)"
+      stages: functional
+    assert: {operator: is_secret_all}
+    fix: {action: mark_secret}
+
+  - id: GEN-VAL-001
+    title: "Stage Validator presente en el release"
+    severity: HIGH
+    category: validator
+    rule: VAL_STAGE
+    source: stage
+    args: {names: ["Validator", "Validador"]}
+    assert: {operator: exists_any}
+    fix: {action: manual, hint: "La definición debe incluir validación"}
+
+  - id: GEN-VAL-002
+    title: "Validator ejecutado y sin errores"
+    severity: HIGH
+    category: validator
+    rule: VAL_STAGE
+    source: validator_log
+    args: {field: validator_ran}
+    assert: {operator: equals, value: true}
+    fix:
+      action: redeploy_stage
+      stage: "Validator"
+      hint: "Re-disparar tras corregir las variables faltantes"
+
+  - id: GEN-VAL-003
+    title: "install_image y prod_image presentes en el log"
+    severity: MEDIUM
+    category: validator
+    rule: VAL_SCRIPT
+    source: validator_log
+    args: {fields: [install_image, prod_image]}
+    assert: {operator: all_present}
+    fix: {action: manual}
+
+  - id: GEN-PROP-001
+    title: "Properties repo apunta a la rama esperada"
+    severity: MEDIUM
+    category: properties
+    rule: PROPERTIES_REPO
+    source: properties_repo
+    args: {field: props_branch}
+    assert: {operator: equals, value: "$(input.props_branch)"}
+    fix: {action: manual, hint: "Corregir el branch del artifact alias"}
+
+  - id: GEN-TSK-001
+    title: "Sin comandos externos (curl/wget/iwr) en tasks del release"
+    severity: HIGH
+    category: tasks
+    rule: SECURITY_SCAN
+    source: stage_tasks
+    args: {stages: all, field: external_commands}
+    assert: {operator: empty}
+    fix: {action: manual, hint: "Usar task nativa o secure file"}
+
+  - id: GEN-TSK-002
+    title: "Sin scripts inline sobre el límite en tasks funcionales"
+    severity: MEDIUM
+    category: tasks
+    rule: SECURITY_SCAN
+    source: stage_tasks
+    args: {stages: functional, field: inline_script_chars}
+    assert: {operator: max, value: "$(input.max_inline_chars)"}
+    fix:
+      action: manual
+      hint: "Mover el script inline a un archivo del repo"
+
+  - id: GEN-INS-001
+    title: "Sin violaciones STAGE_VARIABLES en stages funcionales"
+    severity: HIGH
+    category: inspection
+    rule: STAGE_VARIABLES
+    source: inspection_rules
+    args: {rules: [STAGE_VARIABLES], stages: functional}
+    assert: {operator: no_violations}
+    fix:
+      action: parity_variable
+      hint: "Las vars faltantes se remedian con la opción 44"
+
+  - id: GEN-INS-002
+    title: "Sin violaciones de secretos ni overrides"
+    severity: HIGH
+    category: inspection
+    rule: RULE_1_SECRET
+    source: inspection_rules
+    args: {rules: [RULE_1_SECRET, RULE_5_OVERRIDE]}
+    assert: {operator: no_violations}
+    fix: {action: mark_secret}

@@ -16,6 +16,17 @@ Uso:
     python azdo_release_profile_check.py --list-profiles
     python azdo_release_profile_check.py --release-id 65385 \
         --strict --threshold 90
+    python azdo_release_profile_check.py --release-id 65385 \
+        --profile oms-api --set props_branch=develop \
+        --inputs overrides.yaml
+
+Herencia y parametrización de perfiles (fase 4 del diseño):
+    profile.extends: <id|ruta>   → hereda match/require_stages/inputs/checks
+                                   del base; checks con mismo ``id`` se
+                                   sobreescriben, los nuevos se añaden.
+    inputs: {nombre: default}    → valores referenciables como
+                                   ``$(input.nombre)`` en args/assert/fix;
+                                   ``--set``/``--inputs`` los sobreescriben.
 
 Exit codes: 0 = 100% cumplido · 1 = fallas solo MEDIUM/LOW · 2 = fallas
 HIGH o score < --threshold · 3 = el perfil elegido no aplica al release
@@ -77,7 +88,7 @@ except ImportError:
         _is_infra_stage, pipeline_name, _var_entry_value, _var_is_secret,
     )
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 __author__ = "Harold Adrian"
 
 console = Console()
@@ -106,7 +117,8 @@ INSPECTION_STAGE_NAMES = ("SCM Inspection", "SCM-Inspection",
 # ---------------------------------------------------------------------------
 
 def load_profiles(profiles_dir: Path = PROFILES_DIR) -> list:
-    """Carga todos los perfiles *.yaml/*.yml del directorio."""
+    """Carga todos los perfiles *.yaml/*.yml del directorio (ya con
+    ``extends:`` resuelto contra los perfiles del dir)."""
     profiles = []
     if not profiles_dir.is_dir():
         return profiles
@@ -120,7 +132,7 @@ def load_profiles(profiles_dir: Path = PROFILES_DIR) -> list:
         if isinstance(data, dict) and data.get("profile"):
             data["_path"] = p
             profiles.append(data)
-    return profiles
+    return [resolve_profile(p, profiles_dir) for p in profiles]
 
 
 def load_profile_file(path: Path) -> dict:
@@ -131,6 +143,69 @@ def load_profile_file(path: Path) -> dict:
                          "(falta sección 'profile')")
     data["_path"] = Path(path)
     return data
+
+
+def merge_profiles(base: dict, child: dict) -> dict:
+    """``extends``: el hijo hereda match/require_stages/inputs/checks del
+    base; sus propios valores pisan (checks por ``id`` — mismo id =
+    override, id nuevo = check añadido al final)."""
+    out = dict(child)
+    out["profile"] = {**(base.get("profile") or {}),
+                      **(child.get("profile") or {})}
+    out["match"] = (base.get("match") or []) + (child.get("match") or [])
+    out["require_stages"] = {**(base.get("require_stages") or {}),
+                             **(child.get("require_stages") or {})}
+    out["inputs"] = {**(base.get("inputs") or {}),
+                     **(child.get("inputs") or {})}
+    checks = {}
+    for c in (base.get("checks") or []) + (child.get("checks") or []):
+        checks[c.get("id")] = c          # mismo id → el hijo gana
+    out["checks"] = list(checks.values())
+    return out
+
+
+def resolve_profile(profile: dict, profiles_dir: Path,
+                    _seen=None) -> dict:
+    """Resuelve ``profile.extends`` recursivo: base por id de perfil,
+    nombre de archivo o ruta — con detección de ciclos."""
+    ext = (profile.get("profile") or {}).get("extends")
+    if not ext:
+        return profile
+    seen = set(_seen or ())
+    me = str(profile.get("_path")
+             or (profile.get("profile") or {}).get("id"))
+    if ext in seen or ext == me:
+        console.print(f"[red]{ICON_WARN} extends circular '{ext}' — "
+                      "perfil usado sin base[/]")
+        return profile
+
+    base = None
+    for cand in [Path(ext), Path(profiles_dir) / ext,
+                 Path(profiles_dir) / f"{ext}.yaml",
+                 Path(profiles_dir) / f"{ext}.yml"]:
+        if cand.is_file():
+            try:
+                base = load_profile_file(cand)
+            except Exception:
+                pass
+            break
+    if base is None:                    # buscar por profile.id
+        for f in sorted(Path(profiles_dir).glob("*.y*ml")):
+            try:
+                d = yaml.safe_load(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(d, dict) and \
+                    (d.get("profile") or {}).get("id") == ext:
+                d["_path"] = f
+                base = d
+                break
+    if base is None:
+        console.print(f"[yellow]{ICON_WARN} extends '{ext}' no "
+                      "encontrado — perfil usado tal cual[/]")
+        return profile
+    base = resolve_profile(base, profiles_dir, seen | {me, ext})
+    return merge_profiles(base, profile)
 
 
 def _var_names_ctx(ctx: dict) -> set:
@@ -322,9 +397,14 @@ def _lookup(vars_dict: dict, name: str):
 
 
 def _resolve_value(s, ctx: dict):
-    """Sustituye $(release_id) y $(VAR) por valores del ctx."""
+    """Sustituye $(input.NAME), $(release_id) y $(VAR) por valores del ctx."""
     if not isinstance(s, str):
         return s
+
+    def _inp(m):
+        v = (ctx.get("inputs") or {}).get(m.group(1))
+        return str(v) if v is not None else m.group(0)
+    s = re.sub(r"\$\(input\.([\w.\-]+)\)", _inp, s)
     s = re.sub(r"\$\(release_id\)", str(ctx.get("release_id") or ""),
                s, flags=re.I)
 
@@ -332,6 +412,18 @@ def _resolve_value(s, ctx: dict):
         v = _var_entry_value(_lookup(ctx["rel_vars"], m.group(1)))
         return str(v if v is not None else m.group(0))
     return re.sub(r"\$\(([^)]+)\)", _var, s)
+
+
+def _deep_resolve(obj, ctx: dict):
+    """_resolve_value recursivo sobre dicts/listas (args y assert de un
+    check) — habilita $(input.*)/$(release_id)/$(VAR) en cualquier valor."""
+    if isinstance(obj, str):
+        return _resolve_value(obj, ctx)
+    if isinstance(obj, list):
+        return [_deep_resolve(o, ctx) for o in obj]
+    if isinstance(obj, dict):
+        return {k: _deep_resolve(v, ctx) for k, v in obj.items()}
+    return obj
 
 
 def _result(status, actual="", expected="", evidence=""):
@@ -655,9 +747,14 @@ def src_stage_tasks(ctx, args, assert_):
 
     if op == "max":
         field = args.get("field", "inline_script_chars")
+        try:
+            limit = float(value)
+        except (TypeError, ValueError):
+            return _result("skip", actual=f"max: valor '{value}' "
+                                          "no numérico")
         over = [(s, t["name"], t[field])
                 for s, tasks in stage_tasks.items() for t in tasks
-                if t.get(field, 0) > value]
+                if t.get(field, 0) > limit]
         return _result("pass" if not over else "fail",
                        actual=(f"{over[0][0]}/{over[0][1]}: "
                                f"{over[0][2]} (+{len(over)-1})"
@@ -822,8 +919,9 @@ def run_check(ctx: dict, check: dict) -> dict:
         res = _result("skip", actual=f"fuente '{src}' desconocida")
     else:
         try:
-            res = handler(ctx, check.get("args") or {},
-                          check.get("assert") or {})
+            res = handler(ctx,
+                          _deep_resolve(check.get("args") or {}, ctx),
+                          _deep_resolve(check.get("assert") or {}, ctx))
         except Exception as e:
             res = _result("warn", actual=f"error evaluando: {e}")
     return {**check, **res}
@@ -873,9 +971,12 @@ def _fail_pairs(result: dict) -> list:
     return out
 
 
-def fix_rules(results: list) -> list:
+def fix_rules(results: list, ctx: dict = None) -> list:
     """Traduce los fix de checks fallidos a reglas {name, action, scope,
-    stage, value, isSecret, allowOverride} del remediator (opción 44/42)."""
+    stage, value, isSecret, allowOverride} del remediator (opción 44/42).
+    ``ctx`` permite resolver $(input.*)/$(release_id)/$(VAR) en
+    ``fix.value``/``fix.scope``."""
+    ctx = ctx or {}
     rules = []
     for r in results:
         if r["status"] != "fail":
@@ -884,10 +985,11 @@ def fix_rules(results: list) -> list:
         action = fix.get("action", "manual")
         if action not in _FIX_TO_RULE:
             continue
-        args = r.get("args") or {}
+        args = _deep_resolve(r.get("args") or {}, ctx)
         names = args.get("names") or ([args["name"]]
                                       if args.get("name") else [])
-        scope = fix.get("scope", "release")
+        scope = _resolve_value(fix.get("scope", "release"), ctx)
+        fvalue = _resolve_value(fix.get("value"), ctx)
         pairs = _fail_pairs(r)          # (var, stage) de la evidencia
         note = f"profile check {r['id']}"
 
@@ -900,7 +1002,7 @@ def fix_rules(results: list) -> list:
                               else "release"),
                     "stage": (scope.split(":", 1)[1]
                               if ":" in scope else None),
-                    "value": fix.get("value"), "note": note})
+                    "value": fvalue, "note": note})
         elif action == "parity_variable":
             # una regla 'add' por stage que incumplió la paridad
             seen = set()
@@ -1113,6 +1215,11 @@ def get_args():
     p.add_argument("--list-profiles", action="store_true")
     p.add_argument("--all-profiles", action="store_true",
                    help="listar perfiles con score 0 en el menú")
+    p.add_argument("--set", action="append", default=[], metavar="K=V",
+                   help="override de input del perfil (repetible): "
+                        "--set props_branch=develop")
+    p.add_argument("--inputs", default="",
+                   help="yaml con overrides de inputs del perfil")
     p.add_argument("--interactive", action="store_true")
     p.add_argument("--strict", action="store_true",
                    help="warn/skip cuentan como fail")
@@ -1243,6 +1350,25 @@ def main() -> int:
             console.print("[yellow]Sin perfil seleccionado.[/]")
             return 1
 
+    # extends cuando el perfil vino por ruta/id directo (los del dir ya
+    # se cargan resueltos en load_profiles)
+    profile = resolve_profile(profile, profiles_dir)
+
+    # ── inputs del perfil: defaults del YAML + --inputs + --set ──
+    inputs = dict(profile.get("inputs") or {})
+    if args.inputs:
+        try:
+            inputs.update(yaml.safe_load(
+                Path(args.inputs).read_text(encoding="utf-8")) or {})
+        except Exception as e:
+            console.print(f"[red]--inputs: {e}[/]")
+            return 1
+    for kv in args.set:
+        k, _, v = kv.partition("=")
+        if k.strip():
+            inputs[k.strip()] = v
+    ctx["inputs"] = inputs
+
     # ── precondiciones + evaluación ──
     applicable, precond_fails = check_preconditions(profile, ctx)
     if not applicable:
@@ -1266,7 +1392,7 @@ def main() -> int:
 
     # ── fix template (opcional) ──
     if args.fix_template and ev["counts"]["fail"]:
-        rules = fix_rules(ev["results"])
+        rules = fix_rules(ev["results"], ctx)
         if rules:
             tpl = generate_release_template(
                 rules, str(release_id), ctx["pipeline_name"])

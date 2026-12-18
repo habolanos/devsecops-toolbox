@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "azdo"))
 from azdo_release_profile_check import (
     collect_context, score_profiles, check_preconditions, evaluate,
     run_check, fix_rules, _resolve_stages, _resolve_value, _fail_pairs,
-    load_profiles, load_profile_file,
+    _deep_resolve, load_profiles, load_profile_file, merge_profiles,
+    resolve_profile,
 )
 
 
@@ -507,3 +508,119 @@ class TestLoadProfiles:
         bad.write_text("otra: cosa\n", encoding="utf-8")
         with pytest.raises(ValueError):
             load_profile_file(bad)
+
+
+# ---------------------------------------------------------------------------
+# extends + inputs (fase 4)
+# ---------------------------------------------------------------------------
+
+class TestExtends:
+    def _base(self):
+        return {
+            "profile": {"id": "base-p", "title": "Base", "version": "1"},
+            "match": [{"has_stage_any": ["Validator"], "weight": 2}],
+            "require_stages": {"functional_min": 1},
+            "inputs": {"a": "1", "b": "base"},
+            "checks": [
+                _check("stage", {"names": ["Validator"]},
+                       {"operator": "exists_any"}, id="B-1"),
+                _check("stage", {"names": ["Otro"]},
+                       {"operator": "exists_any"}, id="B-2",
+                       severity="LOW"),
+            ],
+        }
+
+    def test_merge(self):
+        child = {
+            "profile": {"id": "child-p", "extends": "base-p"},
+            "inputs": {"b": "child"},
+            "checks": [
+                _check("stage", {"names": ["X"]},
+                       {"operator": "exists_any"}, id="B-2",
+                       severity="HIGH"),          # override por id
+                _check("stage", {"names": ["Y"]},
+                       {"operator": "exists_any"}, id="C-1"),
+            ],
+        }
+        m = merge_profiles(self._base(), child)
+        assert m["profile"]["id"] == "child-p"
+        assert m["inputs"] == {"a": "1", "b": "child"}
+        assert m["require_stages"]["functional_min"] == 1
+        ids = [c["id"] for c in m["checks"]]
+        assert ids == ["B-1", "B-2", "C-1"]       # override conserva lugar
+        b2 = next(c for c in m["checks"] if c["id"] == "B-2")
+        assert b2["severity"] == "HIGH"           # el hijo ganó
+        assert len(m["match"]) == 1               # base match heredado
+
+    def test_resolve_by_id_and_path(self, tmp_path):
+        (tmp_path / "base.yaml").write_text(
+            "profile: {id: base-p, title: B}\n"
+            "checks: [{id: B-1, source: stage, args: {names: [V]},"
+            " assert: {operator: exists_any}}]\n", encoding="utf-8")
+        (tmp_path / "child.yaml").write_text(
+            "profile: {id: child-p, extends: base-p}\n"
+            "checks: [{id: C-1, source: stage, args: {names: [W]},"
+            " assert: {operator: exists_any}}]\n", encoding="utf-8")
+        profs = load_profiles(tmp_path)
+        child = next(p for p in profs
+                     if p["profile"]["id"] == "child-p")
+        assert [c["id"] for c in child["checks"]] == ["B-1", "C-1"]
+
+    def test_extends_cycle_safe(self, tmp_path):
+        for pid, ext in [("a", "b"), ("b", "a")]:
+            (tmp_path / f"{pid}.yaml").write_text(
+                f"profile: {{id: {pid}, extends: {ext}}}\n",
+                encoding="utf-8")
+        profs = load_profiles(tmp_path)            # no debe colgar
+        assert len(profs) == 2
+
+
+class TestInputs:
+    def test_input_in_args(self, ctx):
+        ctx["inputs"] = {"sf": "SECURE_FILE_NAME"}
+        r = run_check(ctx, _check(
+            "release_variable", {"name": "$(input.sf)"},
+            {"operator": "not_empty"}))
+        assert r["status"] == "pass"
+
+    def test_input_missing_leaves_literal(self, ctx):
+        ctx["inputs"] = {}
+        r = run_check(ctx, _check(
+            "release_variable", {"name": "$(input.nope)"},
+            {"operator": "exists"}))
+        assert r["status"] == "fail"               # $(input.nope) literal
+
+    def test_input_in_assert_value(self, ctx):
+        ctx["inputs"] = {"pb": "master"}
+        r = run_check(ctx, _check(
+            "properties_repo", {"field": "props_branch"},
+            {"operator": "equals", "value": "$(input.pb)"}))
+        assert r["status"] == "pass"
+
+    def test_input_numeric_max(self, ctx):
+        ctx["inputs"] = {"lim": "1000"}
+        r = run_check(ctx, _check(
+            "stage_tasks",
+            {"stages": "functional", "field": "inline_script_chars"},
+            {"operator": "max", "value": "$(input.lim)"}))
+        assert r["status"] == "pass"               # str→num coercion
+
+    def test_deep_resolve(self, ctx):
+        ctx["inputs"] = {"k": "V"}
+        out = _deep_resolve(
+            {"a": ["$(input.k)", "$(release_id)", 3],
+             "b": {"c": "$(cluster_name)"}}, ctx)
+        assert out == {"a": ["V", "65385", 3], "b": {"c": "gke-qa"}}
+
+    def test_fix_value_resolved(self, ctx):
+        ctx["inputs"] = {}
+        p = _profile()
+        p["checks"] = [
+            _check("release_variable", {"name": "NOPE_VAR"},
+                   {"operator": "not_empty"},
+                   fix={"action": "set_variable", "scope": "release",
+                        "value": "$(release_id)"}),
+        ]
+        ev = evaluate(ctx, p)
+        rules = fix_rules(ev["results"], ctx)
+        assert rules[0]["value"] == "65385"

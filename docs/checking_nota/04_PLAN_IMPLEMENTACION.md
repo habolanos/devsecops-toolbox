@@ -106,6 +106,19 @@ python azdo_release_profile_generate.py --interactive   # pide release-id
 - Exit codes: 0=100%, 1=MEDIUM/LOW, 2=HIGH/<`--threshold`, 3=no aplicable.
 - Tests: `scm/tests/unit/test_azdo_release_profile_check.py` (46, sin red).
 
+## Fase 4 — `inputs:` + `extends:` + gate CI ✅ implementado (v1.9.133)
+
+(Fase 3 — `--fix-template` → reglas remediator — quedó cubierta en v1.9.132.)
+
+- `profile.extends: <id|ruta>` — herencia recursiva (ciclos detectados);
+  merge por sección: match/require_stages/inputs fusionados, checks por
+  `id` (mismo id = override conservando posición).
+- `inputs:` — `$(input.<nombre>)` resuelto en args/assert/fix; overrides
+  `--set k=v` / `--inputs <yaml>`; coerción numérica en `max`.
+- Perfil semilla `scm/azdo/profiles/springboot-generic-gcp.yaml` + ejemplo
+  de gate CI en `scm/azdo/README.md` §23.
+- profile_check v1.0.1. Tests: 55.
+
 ## Verificación
 
 - `pytest scm/tests/unit/test_azdo_release_profile_generate.py` (22)

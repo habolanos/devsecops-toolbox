@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.58"
+__version__ = "1.8.59"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -436,7 +436,7 @@ TOOLS: Dict = {
     },
     "57": {
         "name":        "Release Profile Check",
-        "description": "Valida un Release ID contra un perfil YAML (scm/azdo/profiles/<id>.yaml — generado por la opción 56): puntúa los perfiles con las reglas 'match' del YAML y deja elegir el candidato, verifica require_stages (perfil no aplicable → exit 3), evalúa checks[] por fuente (release/definition/env variables, stage, validator_log, artifact, properties_repo, pr, stage_tasks, inspection_rules, comparativo, folio) y reporta score % + fix por falla. --fix-template emite yaml de reglas aplicable por la opción 42. Exit: 0=100%, 1=solo MEDIUM/LOW, 2=HIGH/<threshold, 3=no aplica.",
+        "description": "Valida un Release ID contra un perfil YAML (scm/azdo/profiles/<id>.yaml — generado por la opción 56): puntúa los perfiles con las reglas 'match' del YAML y deja elegir el candidato, verifica require_stages (perfil no aplicable → exit 3), evalúa checks[] por fuente (release/definition/env variables, stage, validator_log, artifact, properties_repo, pr, stage_tasks, inspection_rules, comparativo, folio) y reporta score % + fix por falla. Soporta extends (herencia de perfiles por id con override por check id) e inputs parametrizados ($(input.x) en args/assert/fix, --set/--inputs). --fix-template emite yaml de reglas aplicable por la opción 42. Exit: 0=100%, 1=solo MEDIUM/LOW, 2=HIGH/<threshold, 3=no aplica.",
         "path":        "azdo_release_profile_check.py",
         "args":        ["--interactive"],
         "group":       "release",
