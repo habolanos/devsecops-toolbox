@@ -1,0 +1,457 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# PROFILE TEMPLATE — API REST en GKE (Spring Boot / Java 21)
+# Ejemplo anexo a docs/checking_nota/02_DISENO.md
+#
+# Cómo lo usa azdo_release_profile_check.py (opción 57):
+#   1. `match:`      → auto-detección: cada regla cumplida suma `weight` y
+#                      ordena el menú de perfiles candidatos.
+#   2. `require_stages:` → precondición: si no se cumple, el perfil se marca
+#                      "no aplicable" en vez de fallar todo.
+#   3. `checks[]`    → cada check = atributo a validar (source+args+assert)
+#                      + acción remedia (fix). El score = passed/evaluados.
+# ═══════════════════════════════════════════════════════════════════════════
+
+profile:
+  id: api-springboot-java21-oms-gcp
+  title: "API REST — Spring Boot · Java 21 · OMS · GKE"
+  version: "1.0.0"
+  schema_version: "1"
+  description: >
+    Perfil para pipelines di-com-*-springboot-java-21-OMS-GCP-CD.
+    Valida variables de despliegue GKE, stage Validator, repo de
+    properties, artifacts/PR, secrets y paridad install↔rollback.
+  owner: "SCM-Teams"
+
+# ───────────────────────────────────────────────────────────────────────────
+# AUTO-DETECCIÓN — qué tan probable es que este perfil aplique al release
+# ───────────────────────────────────────────────────────────────────────────
+match:
+  - pipeline_name_regex: "(?i)springboot-java-21.*OMS.*GCP"
+    weight: 5
+    reason: "nombre del pipeline contiene runtime+equipo+cloud"
+  - variable_present: "gkeSecretManager"          # en release o cualquier env
+    weight: 2
+  - variable_present: "ksaSecretManager"
+    weight: 2
+  - variable_present: "artifact.nameSpaceGateway"
+    weight: 2
+  - has_stage_any: ["Validator", "Validador"]
+    weight: 2
+  - artifact_kind: properties_git                  # consume repo de properties
+    weight: 3
+  - release_variable_present: "RELEASE_ID"
+    weight: 1
+
+# ───────────────────────────────────────────────────────────────────────────
+# PRECONDICIONES — si no se cumplen, el perfil es "no aplicable" (N/A)
+# ───────────────────────────────────────────────────────────────────────────
+require_stages:
+  any_of: [["Validator", "Validador"]]             # al menos uno de la lista
+  functional_min: 2                                # ≥2 stages funcionales
+
+# ───────────────────────────────────────────────────────────────────────────
+# CHECKS — cada atributo a validar + la acción si falla
+#
+#   source    = de dónde se toma el dato (ver catálogo en 02_DISENO.md §2)
+#   args      = qué atributo/campo dentro de esa fuente
+#   assert    = operador + valor esperado
+#   fix       = acción remedia: set_variable | parity_variable | mark_secret |
+#               block_override | remove_variable | redeploy_stage | manual
+#   severity  = HIGH (rompe el deploy) | MEDIUM | LOW
+#   rule      = regla del inspector a la que se ALINEA el check
+#               (RULE_1_SECRET | STAGE_VARIABLES | RULE_5_OVERRIDE |
+#                SECURITY_SCAN | BRANCH_CONFIG | VAL_* | PIPELINE_TASK_*)
+#               — trazabilidad: el reporte agrupa por regla igual que el
+#               stage SCM Inspection / Validador
+# ───────────────────────────────────────────────────────────────────────────
+checks:
+
+  # ════ A. Variables a nivel RELEASE (pipeline) ════
+
+  - id: API-VAR-001
+    title: "SECURE_FILE_NAME definida y no vacía"
+    severity: HIGH
+    category: variables
+    rule: STAGE_VARIABLES
+    source: release_variable
+    args: {name: SECURE_FILE_NAME}
+    assert: {operator: not_empty}
+    fix:
+      action: set_variable
+      scope: release
+      hint: "Nombre del secure file (JSON de service account) que lee Validador"
+
+  - id: API-VAR-002
+    title: "cluster_name y project_name definidos a nivel release"
+    severity: HIGH
+    category: variables
+    rule: STAGE_VARIABLES
+    source: release_variable
+    args: {names: [cluster_name, project_name]}
+    assert: {operator: not_empty_all}
+    fix:
+      action: set_variable
+      scope: release
+      hint: "Cluster GKE y proyecto GCP destino del deploy"
+
+  - id: API-VAR-003
+    title: "RELEASE_ID presente en las variables del release"
+    severity: MEDIUM
+    category: variables
+    rule: STAGE_VARIABLES
+    source: release_variable
+    args: {name: RELEASE_ID}
+    assert: {operator: equals_value, value: "$(release_id)"}   # resuelto al ID evaluado
+    fix:
+      action: set_variable
+      scope: release
+      value: "$(release_id)"
+      hint: "Debe coincidir con el folio y el folder de properties"
+
+  - id: API-VAR-004
+    title: "Ninguna variable 'settable at release time' (allowOverride)"
+    severity: MEDIUM
+    category: variables
+    rule: RULE_5_OVERRIDE
+    source: release_variable
+    args: {flag: allowOverride}
+    assert: {operator: none_true}
+    fix:
+      action: block_override                                   # → update allowOverride:false
+      hint: "Las vars del CD no deben redefinirse al crear el release"
+
+  # ════ B. Variables por ENVIRONMENT (paridad entre stages funcionales) ════
+
+  - id: API-ENV-001
+    title: "artifact.nameSpace en todos los stages funcionales"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: artifact.nameSpace, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable                                  # copia del stage fuente
+      source_stage: Develop
+      hint: "Replicar el namespace a los stages que lo omiten"
+
+  - id: API-ENV-002
+    title: "artifact.nameSpaceGateway en todos los stages funcionales"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: artifact.nameSpaceGateway, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable
+      source_stage: Develop
+      hint: "Namespace del gateway compartido"
+
+  - id: API-ENV-003
+    title: "artifact.pathBase + portExternal + timeoutLiveness completos"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args:
+      names: [artifact.pathBase, artifact.portExternal, artifact.timeoutLiveness]
+      stages: functional
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable
+      source_stage: Develop
+
+  - id: API-ENV-004
+    title: "ResourceMemory definida (requests K8s)"
+    severity: MEDIUM
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: ResourceMemory, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable
+      source_stage: Develop
+
+  - id: API-ENV-005
+    title: "serviceAccount con valor (GSA del pod)"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: serviceAccount, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: manual
+      hint: "El SA es per-ambiente (*-dev/qa/stag/prod) — revisar a mano, no copiar de otro env"
+
+  - id: API-ENV-006
+    title: "DB_PWD existe en los stages funcionales"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: DB_PWD, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable
+      source_stage: Production
+      hint: "Secret: revisar si se replica el mismo valor o es per-env"
+
+  # ════ C. Secrets ════
+
+  - id: API-SEC-001
+    title: "Vars con PASS/PASSWORD/TOKEN/SECRET/GSA/KSA marcadas isSecret"
+    severity: HIGH
+    category: secrets
+    rule: RULE_1_SECRET
+    source: env_variable
+    args: {name_regex: "(PASS|PASSWORD|PWD|TOKEN|SECRET|GSA|KSA)", stages: functional}
+    assert: {operator: is_secret_all}
+    fix:
+      action: mark_secret                                      # → update isSecret:true
+
+  - id: API-SEC-002
+    title: "gkeSecretManager y ksaSecretManager marcadas secret"
+    severity: HIGH
+    category: secrets
+    rule: RULE_1_SECRET
+    source: env_variable
+    args: {names: [gkeSecretManager, ksaSecretManager], stages: functional}
+    assert: {operator: is_secret_all}
+    fix: {action: mark_secret}
+
+  # ════ D. Stage Validator ════
+
+  - id: API-VAL-001
+    title: "Stage Validator presente en el release"
+    severity: HIGH
+    category: validator
+    rule: VAL_STAGE
+    source: stage
+    args: {names: ["Validator", "Validador"]}
+    assert: {operator: exists_any}
+    fix: {action: manual, hint: "La definición debe incluir stage de validación"}
+
+  - id: API-VAL-002
+    title: "Validator ejecutado en el último deploy"
+    severity: HIGH
+    category: validator
+    rule: VAL_STAGE
+    source: validator_log
+    args: {field: validator_ran}
+    assert: {operator: equals, value: true}
+    fix:
+      action: redeploy_stage
+      stage: "Validator"
+      hint: "Re-disparar tras corregir las variables faltantes"
+
+  - id: API-VAL-003
+    title: "Validator sin errores en el último deploy"
+    severity: HIGH
+    category: validator
+    rule: VAL_SCRIPT
+    source: validator_log
+    args: {field: validator_errors}
+    assert: {operator: empty}
+    fix:
+      action: manual
+      hint: "Ver errores en el task log — opciones 50/52 los desglosan"
+
+  - id: API-VAL-004
+    title: "install_image y prod_image presentes en el log"
+    severity: MEDIUM
+    category: validator
+    rule: VAL_SCRIPT
+    source: validator_log
+    args: {fields: [install_image, prod_image]}
+    assert: {operator: all_present}
+    fix: {action: manual, hint: "El unified script no imprimió las imágenes"}
+
+  # ════ E. Artifacts y PR ════
+
+  - id: API-ART-001
+    title: "Artifact build presente con PR mergeado a master"
+    severity: HIGH
+    category: artifacts
+    rule: BRANCH_CONFIG
+    source: pr
+    args: {field: pr_matches}
+    assert: {operator: equals, value: true}
+    fix: {action: manual, hint: "El release debe venir de un merge a master"}
+
+  - id: API-ART-002
+    title: "Artifact de properties (repo git) presente"
+    severity: HIGH
+    category: artifacts
+    rule: STAGE_VARIABLES
+    source: artifact
+    args: {kind: properties_git}
+    assert: {operator: exists}
+    fix: {action: manual, hint: "Agregar artifact alias del repo properties"}
+
+  # ════ F. Properties repo ════
+
+  - id: API-PROP-001
+    title: "Properties repo apunta a rama master"
+    severity: MEDIUM
+    category: properties
+    rule: PROPERTIES_REPO
+    source: properties_repo
+    args: {field: props_branch}
+    assert: {operator: equals, value: master}
+    fix: {action: manual, hint: "Corregir el branch del artifact alias"}
+
+  - id: API-PROP-002
+    title: "Folder del componente con RELEASE_ID coincide con el release"
+    severity: LOW
+    category: properties
+    rule: PROPERTIES_REPO
+    source: properties_repo
+    args: {field: props_evaluable}
+    assert: {operator: equals, value: true}
+    fix: {action: manual, hint: "El commit del folder debe amarrar el release"}
+
+  # ════ G. Comparativo install↔rollback ════
+
+  - id: API-CMP-001
+    title: "Tasks install y rollback idénticas (salvo RELEASE_ID/excepto)"
+    severity: MEDIUM
+    category: comparativo
+    rule: INSTALL_ROLLBACK_PARITY
+    source: comparativo
+    args: {compare: tasks}
+    assert: {operator: equals, value: true}
+    fix: {action: manual, hint: "Drift entre task install y rollback — opción 50 lo detalla"}
+
+  - id: API-CMP-002
+    title: "excepto del Validator no vacío (comandos permitidos en prod)"
+    severity: LOW
+    category: comparativo
+    rule: VAL_SCRIPT
+    source: validator_log
+    args: {field: excepto}
+    assert: {operator: not_empty}
+    fix: {action: manual}
+
+  # ════ H. Tasks del release — anomalías estructurales ════
+  #
+  # `source: stage_tasks` expone las tasks de cada environment del release
+  # (release.environments[].deployPhases[].workflowTasks): nombre, taskId,
+  # inputs (script inline, secureFile, targetType...), orden y comandos
+  # externos detectados. Es lo que SECURITY_SCAN detecta en logs — aquí se
+  # valida DIRECTO sobre el snapshot del release, sin depender del log.
+
+  - id: API-TSK-001
+    title: "Sin scripts inline grandes (>1000 chars) en tasks funcionales"
+    severity: MEDIUM
+    category: tasks
+    rule: SECURITY_SCAN                            # misma firma del inspector
+    source: stage_tasks
+    args: {stages: functional, field: inline_script_chars}
+    assert: {operator: max, value: 1000}
+    fix:
+      action: manual
+      hint: "Mover el script inline a un archivo en el repo y referenciarlo"
+
+  - id: API-TSK-002
+    title: "Sin comandos externos (curl/wget/iwr) en tasks del release"
+    severity: HIGH
+    category: tasks
+    rule: SECURITY_SCAN
+    source: stage_tasks
+    args: {stages: all, field: external_commands}
+    assert: {operator: empty}
+    fix:
+      action: manual
+      hint: "curl/wget detectado — usar task nativa o secure file"
+
+  - id: API-TSK-003
+    title: "Task 'get file properties' presente en stages funcionales"
+    severity: MEDIUM
+    category: tasks
+    rule: PIPELINE_TASK_REQUIRED
+    source: stage_tasks
+    args: {task_name: "get file properties", stages: functional}
+    assert: {operator: present_in_all}
+    fix:
+      action: manual
+      hint: "El stage no lee el secure file — revisar tasks del environment"
+
+  - id: API-TSK-004
+    title: "Tasks de descarga usan secureFile = $(SECURE_FILE_NAME)"
+    severity: HIGH
+    category: tasks
+    rule: VAL_SECUREFILE
+    source: stage_tasks
+    args: {task_name_regex: "(?i)secure.?file|download", input: secureFile,
+           stages: functional}
+    assert: {operator: input_equals_var, value: SECURE_FILE_NAME}
+    fix:
+      action: manual
+      hint: "El input secureFile debe referenciar la variable del perfil"
+
+  - id: API-TSK-005
+    title: "Orden de tasks: validación ANTES del deploy en cada stage"
+    severity: LOW
+    category: tasks
+    rule: PIPELINE_TASK_ORDER
+    source: stage_tasks
+    args: {before: "(?i)valid|properties", after: "(?i)deploy|apply|kubectl",
+           stages: functional}
+    assert: {operator: ordered_before}
+    fix: {action: manual}
+
+  # ════ I. Alineación con las reglas del inspector ════
+  #
+  # `source: inspection_rules` evalúa las violaciones del release POR REGLA —
+  # reusa parse_log/discover del remediator (último run del stage SCM
+  # Inspection) o el scanner que se indique. Un check "alineado" afirma que
+  # el release no debe violar esa regla; el reporte queda consistente con lo
+  # que el stage reporta en AzDO.
+
+  - id: API-INS-001
+    title: "Sin violaciones STAGE_VARIABLES en stages funcionales"
+    severity: HIGH
+    category: inspection
+    rule: STAGE_VARIABLES
+    source: inspection_rules
+    args: {rules: [STAGE_VARIABLES], stages: functional}
+    assert: {operator: no_violations}
+    fix:
+      action: parity_variable                       # reuse remediator rules
+      hint: "Las vars faltantes se remedia con la opción 44 (remediator)"
+
+  - id: API-INS-002
+    title: "Sin violaciones de secretos ni overrides"
+    severity: HIGH
+    category: inspection
+    rule: RULE_1_SECRET
+    source: inspection_rules
+    args: {rules: [RULE_1_SECRET, RULE_5_OVERRIDE]}
+    assert: {operator: no_violations}
+    fix:
+      action: mark_secret
+
+  - id: API-INS-003
+    title: "Sin hallazgos SECURITY_SCAN en stages funcionales"
+    severity: MEDIUM
+    category: inspection
+    rule: SECURITY_SCAN
+    source: inspection_rules
+    args: {rules: [SECURITY_SCAN], stages: functional}
+    assert: {operator: no_violations}
+    fix: {action: manual}
+
+  # ════ J. Folio Service Desk ════
+
+  - id: API-FOL-001
+    title: "Folio generable (todos los campos requeridos presentes)"
+    severity: LOW
+    category: folio
+    rule: FOLIO
+    source: folio
+    args: {required: [install_image, prod_image, props_repo_name]}
+    assert: {operator: all_present}
+    fix: {action: manual, hint: "Sin folio no se documenta el deploy en SD"}

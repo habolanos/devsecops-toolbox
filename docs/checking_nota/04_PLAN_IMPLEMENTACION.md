@@ -1,0 +1,105 @@
+# 04 — Plan de implementación
+
+## Orden
+
+1. **Opción 56 — `azdo_release_profile_generate.py`** (generador de perfiles)
+   — produce el insumo de la 57.
+2. **Opción 57 — `azdo_release_profile_check.py`** (validador) — consume los
+   perfiles generados.
+
+---
+
+## Fase 1 — Opción 56 (generador) ✅ primero
+
+### Archivos
+
+| Archivo | Acción |
+|---|---|
+| `scm/azdo/azdo_release_profile_generate.py` | nuevo — CLI + inferencia + emisión YAML |
+| `scm/azdo/tools.py` | opción `"56"` en `TOOLS` + sub-menú `tool_key == "56"` (patrón de la 44) |
+| `scm/azdo/profiles/` | directorio nuevo para perfiles (+ `README.md` corto) |
+| `scm/tests/unit/test_azdo_release_profile_generate.py` | tests de inferencia con release fixture (sin red) |
+| `scm/azdo/README.md` | sección de la opción + fila de historial |
+| `scm/README.md`, `README.version.md`, `README.md`, `VERSION` | bump patch + historial |
+
+### Diseño interno del script
+
+```python
+def collect_context(rel, headers, args) -> dict:
+    functional   = [env.name ∉ EXCLUDED | "rollback" ∉ name | "dispach*" ∉ name]
+    rel_vars     = rel["variables"]
+    env_vars     = {stage: env["variables"]}
+    tasks        = stage_tasks_snapshot(rel, stages=functional)
+    artifacts    = extract_artifacts(rel) + classify_git_artifacts
+    validator    = stage_env_any(rel, ["Validator","Validador"])
+    → ctx
+
+def infer_profile(ctx, rel, args) -> dict:    # YAML serializable
+    profile.id   = slug tokens distintivos del nombre del pipeline
+                   (runtime/team/cloud + sufijo -CD)
+    match[]      = name_regex + variable_present(distintivas) +
+                   has_stage_any(validator) + artifact_kind(properties_git)
+    require_stages = validator any_of + functional_min
+    checks[]     = inferidos (secciones A-I)
+    metadata.generated_from = {release_id, definition_id, name, date}
+
+def emit_yaml(profile, out_path) -> Path      # header comentado + safe_dump
+def main()                                     # CLI + modo --interactive
+```
+
+### Reglas de inferencia (resumen)
+
+- **Var release con valor** → `not_empty` (HIGH si name ~secure|cluster|project,
+  MEDIUM si no); **vacía** → warning (no check — el golden no la validaría).
+- **Var env en TODOS los funcionales**: valor idéntico → `same_across_stages`;
+  valores distintos → `not_empty_all`; patrón secreto → `is_secret_all`
+  (RULE_1_SECRET).
+- **Var env parcial** → warning de ambigüedad (no check — decisión humana).
+- **Stage Validator|Validador** → `exists_any` + `validator_ran` +
+  `validator_errors=empty` + imágenes `all_present`.
+- **Tasks funcionales**: presente-en-todos → `present_in_all` (cap 8);
+  script inline → `max` (umbral `max(1000, observado)`); curl/wget → `empty`;
+  secureFile → `input_equals_var`; orden validación<deploy → `ordered_before`.
+- **Artifacts** → `properties_git exists`, `pr_matches=true`.
+- **Properties/folio/comparativo** → checks declarativos (no requieren API
+  extra — el perfil aserciona, no evalúa).
+- **inspection_rules** → `no_violations` por STAGE_VARIABLES,
+  RULE_1_SECRET+RULE_5_OVERRIDE, SECURITY_SCAN.
+
+### CLI
+
+```
+python azdo_release_profile_generate.py --release-id 65385
+python azdo_release_profile_generate.py --release-id 65385 \
+    --profile-id oms-api --title "OMS API" --out scm/azdo/profiles/oms-api.yaml
+python azdo_release_profile_generate.py --interactive   # pide release-id
+```
+
+### Salida
+
+- `outcome/profile_<slug>_<ts>.yaml` (o `--out`) — header comentado con
+  `generated_from` + resumen consola (checks por sección, fix automatizables,
+  warnings de ambigüedad).
+
+### Tests (sin red)
+
+- fixture `rel` JSON (environments+variables+deployPhasesSnapshot+artifacts)
+- infer: id/regex derivation, exclusión de stages infra (SCM Inspection,
+  Validator, Validador, *Rollback, Dispacher-*), is_secret_all por patrón,
+  same_across_stages vs not_empty_all, present_in_all, YAML round-trip.
+
+---
+
+## Fase 2 — Opción 57 (validador) — después
+
+- `azdo_release_profile_check.py`: carga `scm/azdo/profiles/*.yaml` →
+  `collect_release_context` (reusa extractores de la 50) → `score_profiles`
+  → menú → `run_check` por `source`/`assert` → score + reporte + exit code.
+- Catálogos `source`/`assert`/`fix` según `02_DISENO.md` §2-4.
+- `--fix-template` → reglas remediator → templates opciones 41/42.
+
+## Verificación
+
+- `pytest scm/tests/unit/test_azdo_release_profile_generate.py`
+- `python scm/azdo/azdo_release_profile_generate.py --release-id <real>` contra
+  un release golden → YAML parseable + checks coherentes.

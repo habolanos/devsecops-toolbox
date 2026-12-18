@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.56"
+__version__ = "1.8.57"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -424,6 +424,14 @@ TOOLS: Dict = {
                         "--no-logs", "--threads", "--severity",
                         "--show-skipped", "--debug"],
         "group":       "validation",
+        "status":      "ready",
+    },
+    "56": {
+        "name":        "Release Profile Generator",
+        "description": "Genera un profile_<app>.yaml (perfil DevSecOps) analizando un Release ID 'golden': infiere match (tokens del pipeline, vars distintivas, Validator, properties), checks por sección (vars release/env con paridad/mismo-valor/secrets, stage Validator, tasks presentes/scripts-inline/cmds externos/secureFile/orden, artifacts+PR, properties repo, inspection_rules, comparativo y folio) con fix sugerido (set/parity/mark_secret/block_override/redeploy/manual). Variables vacías o per-env parciales quedan como warnings de revisión. Salida outcome/profile_<id>.yaml — insumo de la opción 57.",
+        "path":        "azdo_release_profile_generate.py",
+        "args":        ["--interactive"],
+        "group":       "release",
         "status":      "ready",
     },
     "54": {
@@ -1829,6 +1837,63 @@ def run_tool(tool_key: str):
             elif option == "2":
                 print(f"\n{Colors.BOLD}Ingrese los argumentos completos para el script:{Colors.ENDC}")
                 print(f"{Colors.DIM}Ej: --definition-id 1837 --dry-run  |  --definition-id 1837 --apply --target release --release-id 61062  |  --definition-id 1837 --apply --target both  |  --definition-id 1837 --set cluster_name=gke-prod{Colors.ENDC}")
+                print(f"{Colors.BOLD}Args:{Colors.ENDC} ", end="")
+                cli_args = input().strip()
+                if not cli_args:
+                    print(f"{Colors.YELLOW}Sin argumentos. Cancelando...{Colors.ENDC}")
+                    input("\nPresione Enter para continuar...")
+                    continue
+                cmd = [str(venv_python), str(script_path)] + cli_args.split()
+                print(f"\n{Colors.CYAN}▶ Ejecutando: {' '.join(cmd[:3])} ...{Colors.ENDC}\n")
+                try:
+                    result = subprocess.run(cmd, cwd=BASE_DIR)
+                    if result.returncode == 0:
+                        print(f"\n{Colors.GREEN}✅ Completado exitosamente.{Colors.ENDC}")
+                    else:
+                        print(f"\n{Colors.RED}✗ Falló (exit {result.returncode}){Colors.ENDC}")
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            else:
+                print(f"{Colors.RED}❌ Opción no válida.{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+    # ── Caso especial: Release Profile Generator (tool 56) ────────────────────
+    if tool_key == "56":
+        while True:
+            print(f"\n{Colors.BOLD}{'='*70}{Colors.ENDC}")
+            print(f"{Colors.BOLD}  🧬 Release Profile Generator - Seleccione una opción{Colors.ENDC}")
+            print(f"{Colors.BOLD}{'='*70}{Colors.ENDC}\n")
+            print(f"{Colors.CYAN}[1]{Colors.ENDC} Generar perfil desde un Release ID (pide el ID)")
+            print(f"{Colors.CYAN}[2]{Colors.ENDC} Ejecutar desde CLI (argumentos directos)")
+            print(f"{Colors.WARNING}[0]{Colors.ENDC} Volver al menú principal")
+            print(f"\n{Colors.BOLD}Seleccione una opción:{Colors.ENDC} ", end="")
+
+            option = input().strip()
+
+            if option == "0":
+                return
+
+            elif option == "1":
+                cmd = [str(venv_python), str(script_path), "--interactive"]
+                print(f"\n{Colors.CYAN}▶ Ejecutando generador (pide Release ID origen)...{Colors.ENDC}\n")
+                try:
+                    result = subprocess.run(cmd, cwd=BASE_DIR)
+                    if result.returncode == 0:
+                        print(f"\n{Colors.GREEN}✅ Completado exitosamente.{Colors.ENDC}")
+                    else:
+                        print(f"\n{Colors.RED}✗ Falló (exit {result.returncode}){Colors.ENDC}")
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            elif option == "2":
+                print(f"\n{Colors.BOLD}Ingrese los argumentos completos para el script:{Colors.ENDC}")
+                print(f"{Colors.DIM}Ej: --release-id 65385  |  --release-id 65385 --profile-id oms-api --out scm/azdo/profiles/oms-api.yaml{Colors.ENDC}")
                 print(f"{Colors.BOLD}Args:{Colors.ENDC} ", end="")
                 cli_args = input().strip()
                 if not cli_args:
