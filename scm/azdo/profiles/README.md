@@ -31,4 +31,6 @@ python azdo_release_profile_generate.py --release-id 65385 \
 # 2) Revisar checks inferidos + inference_warnings y refinar a mano
 
 # 3) Validar releases posteriores contra el perfil (opción 57)
+python azdo_release_profile_check.py --release-id 65400 \
+    --profile springboot-java21-oms-gcp
 ```

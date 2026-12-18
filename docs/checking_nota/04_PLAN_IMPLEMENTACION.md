@@ -90,16 +90,27 @@ python azdo_release_profile_generate.py --interactive   # pide release-id
 
 ---
 
-## Fase 2 — Opción 57 (validador) — después
+## Fase 2 — Opción 57 (validador) ✅ implementado (v1.9.132)
 
 - `azdo_release_profile_check.py`: carga `scm/azdo/profiles/*.yaml` →
-  `collect_release_context` (reusa extractores de la 50) → `score_profiles`
-  → menú → `run_check` por `source`/`assert` → score + reporte + exit code.
-- Catálogos `source`/`assert`/`fix` según `02_DISENO.md` §2-4.
-- `--fix-template` → reglas remediator → templates opciones 41/42.
+  `collect_context` (reusa `diagnose_release` de la opción 50 — una colecta
+  para validator/props/pr/artifacts + vars/env/tasks del snapshot) →
+  `score_profiles` → menú → `run_check` por `source`/`assert` → score +
+  reporte + exit code.
+- Catálogos `source`/`assert`/`fix` según `02_DISENO.md` §2-4 — 12 fuentes
+  implementadas (incluye `inspection_rules` con parse lazy del log del stage
+  SCM Inspection vía `parse_log` del remediator, y `definition_variable`
+  con GET lazy de la definición).
+- `--fix-template` → `fix_rules` traduce los fix de las fallas a reglas del
+  remediator → `release_inspection_fix_<relId>.yaml` (aplicable por opción 42).
+- Exit codes: 0=100%, 1=MEDIUM/LOW, 2=HIGH/<`--threshold`, 3=no aplicable.
+- Tests: `scm/tests/unit/test_azdo_release_profile_check.py` (46, sin red).
 
 ## Verificación
 
-- `pytest scm/tests/unit/test_azdo_release_profile_generate.py`
+- `pytest scm/tests/unit/test_azdo_release_profile_generate.py` (22)
+- `pytest scm/tests/unit/test_azdo_release_profile_check.py` (46)
 - `python scm/azdo/azdo_release_profile_generate.py --release-id <real>` contra
   un release golden → YAML parseable + checks coherentes.
+- `python scm/azdo/azdo_release_profile_check.py --release-id <real>
+  --profile <id>` → score + tabla de fallas + fix.

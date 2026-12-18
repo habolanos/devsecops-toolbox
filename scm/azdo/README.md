@@ -1949,6 +1949,79 @@ Tests: `scm/tests/unit/test_azdo_release_profile_generate.py` (22).
 
 ---
 
+### 23 · Release Profile Check — opción 57
+
+`azdo_release_profile_check.py` valida un **Release ID** contra un perfil
+YAML (`scm/azdo/profiles/<id>.yaml` — el generado por la opción 56): detecta
+qué perfil aplica, pide confirmarlo, evalúa los `checks[]` y reporta si el
+release cumple al 100% el perfil o qué debe organizarse.
+
+#### Flujo
+
+```
+Release ID → contexto (reusa diagnose_release de la opción 50: validator,
+             properties repo, PR, artifacts + tasks/env del snapshot)
+    → score_profiles (reglas match del YAML rankean candidatos)
+    → menú de perfiles (top-3 + ruta propia; --profile omite el menú)
+    → require_stages (si no aplica → exit 3, no falla todo)
+    → evaluate checks → score % + tabla por severidad con fix por falla
+    → opcional --fix-template → yaml de reglas (formato opción 42)
+```
+
+#### Fuentes de check (`source`) y operadores
+
+| source | Datos | Operadores |
+|---|---|---|
+| `release_variable` | vars del snapshot release (con `isSecret`/`allowOverride`) | `not_empty(_all)`, `equals`, `equals_value` (`$(release_id)`/`$(VAR)`), `none_true` (flag), `regex_match`, `one_of`, `exists` |
+| `definition_variable` | vars de la definición (GET lazy) | igual que release_variable |
+| `env_variable` | vars por stage; `stages: functional` excluye SCM Inspection/Validator/Validador/Rollback/Dispacher | `not_empty_all`, `same_across_stages`, `is_secret_all` (`name`/`names`/`name_regex`), `exists` |
+| `stage` | presencia de stages | `exists`, `exists_any` |
+| `validator_log` | `validator_ran/errors`, `install/prod_image`, `excepto`, `kubectl_apply` | `equals`, `empty`, `not_empty`, `all_present`, `exists` |
+| `artifact` | kinds `build`/`git`/`properties_git`/`source_git` | `exists`, `not_exists` |
+| `properties_repo` | `props_branch/evaluable/match/repo_name/folder_commit` | `equals`, `exists`, `not_empty` |
+| `pr` | `pr_matches`, `pr`, `pr_commit`, `pr_url` | `equals`, `exists`, `not_empty` |
+| `stage_tasks` | tasks del snapshot por stage: nombre, inputs, largo script inline, comandos externos, orden | `present_in_all`, `max`, `empty` (external_commands), `input_equals_var`, `ordered_before` |
+| `inspection_rules` | violaciones del último run del stage SCM Inspection (parse_log del remediator, lazy) | `no_violations` por `rules[]` + `stages` |
+| `comparativo` | paridad de tasks install↔rollback por nombre | `equals` |
+| `folio` | campos requeridos presentes en el diagnóstico | `all_present` |
+
+Cada check lleva `rule:` opcional para alinearlo con la regla del inspector
+(`RULE_1_SECRET`, `STAGE_VARIABLES`, `SECURITY_SCAN`…) — trazabilidad con lo
+que el stage reporta en AzDO.
+
+#### Exit codes (apto para gate CI)
+
+| Código | Significado |
+|---|---|
+| `0` | 100% de los checks evaluados |
+| `1` | fallas solo MEDIUM/LOW |
+| `2` | fallas HIGH o score < `--threshold` |
+| `3` | perfil no aplicable (require_stages incumplidas) |
+
+`warn`/`skip` no penalizan el score; `--strict` los convierte en fail.
+
+#### Uso
+
+```bash
+python azdo_release_profile_check.py --release-id 65385
+python azdo_release_profile_check.py --release-id 65385 \
+    --profile springboot-java21-oms-gcp      # sin menú (CI)
+python azdo_release_profile_check.py --list-profiles
+python azdo_release_profile_check.py --release-id 65385 \
+    --fix-template --dry-run               # yaml de reglas → opción 42
+python azdo_release_profile_check.py --release-id 65385 \
+    --strict --threshold 90
+```
+
+Export: `outcome/release_profile_check_<ts>.{json,html}` vía
+`azdo_default_export`. `--fix-template` traduce `set_variable`,
+`parity_variable`, `mark_secret`, `block_override` y `remove_variable` de las
+fallas a reglas del remediator (`release_inspection_fix_<relId>_<ts>.yaml`).
+
+Tests: `scm/tests/unit/test_azdo_release_profile_check.py` (46).
+
+---
+
 ## API REST de Azure DevOps
 
 | Recurso | Versión API |
@@ -2038,6 +2111,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
 | 2026-12-16 | 1.9.130 | **Opción 55: Branches To Delete Resolver** — nuevo `azdo_branches_to_delete.py`: genera el JSON `{organization, project, repositories:[{name, branches_to_delete:[{name, commit_id}]}]}` a partir del repo y la lista de ramas. Resuelve `commit_id` = `objectId` de `refs?filter=heads/` en UNA llamada por repo; repo por nombre exacto o substring único, ramas case-insensitive con case real de la API, faltantes como advertencia. Input: `--repo`+`--branches`, spec multi-repo `--input` (también re-input de un output previo) o prompts; salida `outcome/branches_to_delete_<ts>.json` + stdout (`--quiet`), `--strict` exit 1 con faltantes. Registrado en launcher grupo `policy`. v1.0.0. Tests: +17 | `scm/azdo/azdo_branches_to_delete.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_branches_to_delete.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
+| 2026-12-17 | 1.9.132 | **Nueva opción 57: Release Profile Check** — `azdo_release_profile_check.py` valida un Release ID contra un perfil YAML de `scm/azdo/profiles/` (generado por la opción 56): `match` del YAML puntúa perfiles y rankea el menú (top-3 + ruta propia; `--profile` omite el menú para CI), `require_stages` marca el perfil no aplicable (exit 3) en vez de fallar todo, y evalúa `checks[]` sobre 12 fuentes — `release_variable`/`definition_variable` (`equals_value` resuelve `$(release_id)`/`$(VAR)`, `none_true` para allowOverride), `env_variable` (`not_empty_all`/`same_across_stages`/`is_secret_all` con `name`/`names`/`name_regex`, `stages: functional`), `stage`, `validator_log`, `artifact`, `properties_repo`, `pr`, `stage_tasks` (`present_in_all`/`max`/`empty`/`input_equals_var`/`ordered_before`), `inspection_rules` (`no_violations` — parsea lazy el log del stage SCM Inspection con el parser del remediator), `comparativo` (paridad tasks install↔rollback) y `folio`. Campo `rule:` alinea cada check con la regla del inspector. Contexto reusado de `diagnose_release` (opción 50). Score = pass/evaluados; exit 0=100%, 1=solo MEDIUM/LOW, 2=HIGH/<`--threshold`, 3=no aplica; `--strict` convierte warn/skip en fail. `--fix-template` traduce fixes a reglas remediator (yaml aplicable por opción 42). Export JSON+HTML vía azdo_default_export. profile_check v1.0.0, tools v1.8.58. Tests: +46 | `scm/azdo/azdo_release_profile_check.py`, `scm/azdo/tools.py`, `scm/azdo/profiles/README.md`, `scm/tests/unit/test_azdo_release_profile_check.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-17 | 1.9.131 | **Nueva opción 56: Release Profile Generator** — `azdo_release_profile_generate.py` genera un `profile_<app>.yaml` (perfil DevSecOps, formato `docs/checking_nota/profile_api_template.yaml`) analizando un Release ID golden. Infiere: `profile.id`/regex desde tokens del pipeline (runtime/team/cloud + números de versión), `match[]` (vars distintivas, Validator/Validador, properties_git, RELEASE_ID), `require_stages` (functional_min = envs − infra SCM Inspection/Validator/Validador/*Rollback/Dispacher-*), y `checks[]` por sección — vars release (`not_empty`/`none_true` override), vars env (`same_across_stages` si valor idéntico, `not_empty_all` si difieren, `is_secret_all` por patrón secreto), Validator (exists/ran/errors/imágenes), tasks (`present_in_all` cap 8, `max` inline, `empty` cmds externos, `input_equals_var`, `ordered_before`), artifacts+PR, properties repo, `inspection_rules`/`no_violations`, comparativo y folio — con `fix` sugerido (set/parity/mark_secret/block_override/redeploy/manual). Vars vacías o per-env parciales → `metadata.inference_warnings` (decisión humana). Dir nuevo `scm/azdo/profiles/` (+README) para los perfiles. profile_generate v1.0.0, tools v1.8.57. Tests: +22 | `scm/azdo/azdo_release_profile_generate.py`, `scm/azdo/tools.py`, `scm/azdo/profiles/README.md`, `scm/tests/unit/test_azdo_release_profile_generate.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-08 | 1.9.128 | **Opción 44: scope env↔release elegible en captura y editor** — las entradas manuales de vars a nivel pipeline se asumían release y no había forma de mover una regla de scope. Captura: nuevo comando `env:<stg>`/`env` (pide valor → scope environment en el/los stage(s), coma = varios); `g`/`release:<v>` = release; scopes excluyentes. `build_actionables` acepta `env_scopes {var:[stages]}` → `user_value_rule` emite una regla env por stage (dedupe `(var,stage)`); `simplify_scope_rules` nunca consolida vars en env_scopes. Editor (`e`/`v`): `g`/`release` mueve a scope release, `env:<stg>`/`env` mueve a environment (validado contra envs de la def). CLI: `--set VAR=env:STG[,STG2]:VALUE`. remediator v1.0.7. Tests: +10 (149 módulo) | `scm/azdo/scm_inspection_remediator.py`, `scm/tests/unit/test_scm_inspection_remediator.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-08 | 1.9.125 | **Opción 48: stage validador 'Validator' y 'Validador'** — mismo fix de la 50 en `azdo_prod_preinstall_validator`: `--validator-stage` acepta lista por coma (default `Validator,Validador`), `stage_env_any` resuelve el primero existente (`validator_stage` en la fila). Opción 47 no consulta stage validador — sin cambio. validator v1.0.10. Tests: +3 | `scm/azdo/azdo_prod_preinstall_validator.py`, `scm/tests/unit/test_prod_preinstall_validator.py`, `scm/azdo/README.md`, `README.version.md`, `VERSION` |

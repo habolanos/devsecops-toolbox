@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.57"
+__version__ = "1.8.58"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -430,6 +430,14 @@ TOOLS: Dict = {
         "name":        "Release Profile Generator",
         "description": "Genera un profile_<app>.yaml (perfil DevSecOps) analizando un Release ID 'golden': infiere match (tokens del pipeline, vars distintivas, Validator, properties), checks por sección (vars release/env con paridad/mismo-valor/secrets, stage Validator, tasks presentes/scripts-inline/cmds externos/secureFile/orden, artifacts+PR, properties repo, inspection_rules, comparativo y folio) con fix sugerido (set/parity/mark_secret/block_override/redeploy/manual). Variables vacías o per-env parciales quedan como warnings de revisión. Salida outcome/profile_<id>.yaml — insumo de la opción 57.",
         "path":        "azdo_release_profile_generate.py",
+        "args":        ["--interactive"],
+        "group":       "release",
+        "status":      "ready",
+    },
+    "57": {
+        "name":        "Release Profile Check",
+        "description": "Valida un Release ID contra un perfil YAML (scm/azdo/profiles/<id>.yaml — generado por la opción 56): puntúa los perfiles con las reglas 'match' del YAML y deja elegir el candidato, verifica require_stages (perfil no aplicable → exit 3), evalúa checks[] por fuente (release/definition/env variables, stage, validator_log, artifact, properties_repo, pr, stage_tasks, inspection_rules, comparativo, folio) y reporta score % + fix por falla. --fix-template emite yaml de reglas aplicable por la opción 42. Exit: 0=100%, 1=solo MEDIUM/LOW, 2=HIGH/<threshold, 3=no aplica.",
+        "path":        "azdo_release_profile_check.py",
         "args":        ["--interactive"],
         "group":       "release",
         "status":      "ready",
@@ -1908,6 +1916,76 @@ def run_tool(tool_key: str):
                         print(f"\n{Colors.GREEN}✅ Completado exitosamente.{Colors.ENDC}")
                     else:
                         print(f"\n{Colors.RED}✗ Falló (exit {result.returncode}){Colors.ENDC}")
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            else:
+                print(f"{Colors.RED}❌ Opción no válida.{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+    if tool_key == "57":
+        while True:
+            print(f"\n{Colors.BOLD}{'='*70}{Colors.ENDC}")
+            print(f"{Colors.BOLD}  ✅ Release Profile Check - Seleccione una opción{Colors.ENDC}")
+            print(f"{Colors.BOLD}{'='*70}{Colors.ENDC}\n")
+            print(f"{Colors.CYAN}[1]{Colors.ENDC} Validar un Release ID (menú de perfiles rankeado)")
+            print(f"{Colors.CYAN}[2]{Colors.ENDC} Listar perfiles disponibles")
+            print(f"{Colors.CYAN}[3]{Colors.ENDC} Ejecutar desde CLI (argumentos directos)")
+            print(f"{Colors.WARNING}[0]{Colors.ENDC} Volver al menú principal")
+            print(f"\n{Colors.BOLD}Seleccione una opción:{Colors.ENDC} ", end="")
+
+            option = input().strip()
+
+            if option == "0":
+                return
+
+            elif option == "1":
+                cmd = [str(venv_python), str(script_path), "--interactive"]
+                print(f"\n{Colors.CYAN}▶ Validando release (pide el ID, puntúa perfiles y deja elegir)...{Colors.ENDC}\n")
+                try:
+                    result = subprocess.run(cmd, cwd=BASE_DIR)
+                    if result.returncode == 0:
+                        print(f"\n{Colors.GREEN}✅ Cumple el perfil al 100%.{Colors.ENDC}")
+                    elif result.returncode == 3:
+                        print(f"\n{Colors.YELLOW}⚠ El perfil elegido no aplica a este release.{Colors.ENDC}")
+                    else:
+                        print(f"\n{Colors.RED}✗ Fallas detectadas (exit {result.returncode}){Colors.ENDC}")
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            elif option == "2":
+                cmd = [str(venv_python), str(script_path), "--list-profiles"]
+                try:
+                    subprocess.run(cmd, cwd=BASE_DIR)
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            elif option == "3":
+                print(f"\n{Colors.BOLD}Ingrese los argumentos completos para el script:{Colors.ENDC}")
+                print(f"{Colors.DIM}Ej: --release-id 65385  |  --release-id 65385 --profile springboot-java21-oms-gcp --fix-template --dry-run  |  --release-id 65385 --strict --threshold 90{Colors.ENDC}")
+                print(f"{Colors.BOLD}Args:{Colors.ENDC} ", end="")
+                cli_args = input().strip()
+                if not cli_args:
+                    print(f"{Colors.YELLOW}Sin argumentos. Cancelando...{Colors.ENDC}")
+                    input("\nPresione Enter para continuar...")
+                    continue
+                cmd = [str(venv_python), str(script_path)] + cli_args.split()
+                print(f"\n{Colors.CYAN}▶ Ejecutando: {' '.join(cmd[:3])} ...{Colors.ENDC}\n")
+                try:
+                    result = subprocess.run(cmd, cwd=BASE_DIR)
+                    if result.returncode == 0:
+                        print(f"\n{Colors.GREEN}✅ Cumple el perfil al 100%.{Colors.ENDC}")
+                    elif result.returncode == 3:
+                        print(f"\n{Colors.YELLOW}⚠ El perfil elegido no aplica a este release.{Colors.ENDC}")
+                    else:
+                        print(f"\n{Colors.RED}✗ Fallas detectadas (exit {result.returncode}){Colors.ENDC}")
                 except Exception as e:
                     print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
                 input("\nPresione Enter para continuar...")

@@ -17,9 +17,12 @@
 
 ## Resumen en una línea
 
-**Opción 57 (propuesta)** — `azdo_release_profile_check.py`: el usuario da un
+**Opción 57 ✅** — `azdo_release_profile_check.py` (v1.9.132): el usuario da un
 Release ID → la tool recolecta el contexto completo del release (reusa los
 extractores de la opción 50) → puntúa qué perfil YAML le corresponde → el usuario
 confirma/selecciona el perfil → evalúa cada `check` declarado → reporta
-cumplimiento % con evidencia y acciones remediales (opcionalmente template
-aplicable vía opciones 41/42).
+cumplimiento % con evidencia y acciones remediales (`--fix-template` genera el
+yaml aplicable vía la opción 42).
+
+**Opción 56 ✅** — `azdo_release_profile_generate.py` (v1.9.131): genera el
+`profile_*.yaml` desde un Release ID golden — insumo de la 57.
