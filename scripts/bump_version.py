@@ -164,6 +164,11 @@ class VersionManager:
 
 
 def main():
+    # Consolas Windows cp1252 no soportan ✓/✅/❌ — degradar a reemplazo
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
     parser = argparse.ArgumentParser(
         description="SemVer Version Manager for devsecops-toolbox",
         formatter_class=argparse.RawDescriptionHelpFormatter,

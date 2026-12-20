@@ -95,14 +95,14 @@ class TestApiHelpers:
 class TestLauncherRegistration:
 
     @pytest.mark.unit
-    def test_opcion_53_registrada(self):
+    def test_opcion_1c_registrada(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location(
             "_azdo_tools_chk", Path(__file__).parent.parent.parent
             / "azdo" / "tools.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        tool = mod.TOOLS.get("53")
+        tool = mod.TOOLS.get("1c")
         assert tool is not None
         assert tool["path"] == "azdo_pr_abandoner.py"
         assert tool["group"] == "pr"

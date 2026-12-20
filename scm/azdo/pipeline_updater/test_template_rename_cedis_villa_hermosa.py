@@ -39,7 +39,7 @@ class TestRenameCedisVillaHermosa(unittest.TestCase):
             'name': 'Test Pipeline Rename Villa Hermosa',
             'environments': [
                 {'id': 1, 'name': '1-Culiacan', 'rank': 1, 'deployPhases': [{'deploymentInput': {'tasks': []}}],
-                 'conditions': [], 'deployPhases': []},
+                 'conditions': []},
                 {'id': 2, 'name': 'QA', 'rank': 2, 'deployPhases': [{'deploymentInput': {'tasks': []}}],
                  'conditions': [{'name': '1-Culiacan', 'conditionType': 'environmentState'}]},
             ],

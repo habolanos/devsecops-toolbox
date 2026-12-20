@@ -6,6 +6,7 @@ Script para regenerar herramientas AWS con encoding correcto
 
 import os
 import json
+from typing import Dict
 
 TEMPLATE = '''#!/usr/bin/env python3
 # -*- coding: utf-8 -*-

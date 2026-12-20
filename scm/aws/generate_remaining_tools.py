@@ -5,6 +5,7 @@ Script para generar las herramientas AWS restantes
 
 import os
 import json
+from typing import Dict
 
 # Definición de herramientas a generar
 TOOLS_TO_CREATE = {

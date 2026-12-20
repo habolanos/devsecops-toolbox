@@ -30,6 +30,8 @@ scm/terminal/operation_update_certs_on_gke_gcp/*.yaml
 #app
 **/outcome
 outcome/
+**/mi_salida
+mi_salida/
 *.log
 devsecops-toolbox
 *.bat

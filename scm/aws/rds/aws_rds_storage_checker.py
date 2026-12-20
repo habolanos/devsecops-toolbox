@@ -27,13 +27,6 @@ except ImportError:
     from pathlib import Path as _Path
     def get_output_dir(default="."):
         env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 # -------------------------------------------------------------------
 
 try:
@@ -49,37 +42,20 @@ try:
     from rich.panel import Panel
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn
     RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
+
 try:
     from export_manager import ExportManager
     EXPORT_MANAGER_AVAILABLE = True
 except ImportError:
     EXPORT_MANAGER_AVAILABLE = False
 
-
-except ImportError:
-    RICH_AVAILABLE = False
-
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
-
-try:
-    from utils import get_output_dir
-except ImportError:
-    import os as _os
-    from pathlib import Path as _Path
-    def get_output_dir(default="."):
-        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 
 OUTCOME_DIR = get_output_dir("outcome")
 console = Console() if RICH_AVAILABLE else None
-
 
 def get_args():
     parser = argparse.ArgumentParser(description="AWS RDS Storage Monitor")
@@ -90,14 +66,12 @@ def get_args():
     parser.add_argument("--debug", "-d", action="store_true")
     return parser.parse_args()
 
-
 def get_session(profile: str, region: str):
     try:
         return boto3.Session(profile_name=profile, region_name=region)
     except Exception as e:
         print(f"ERROR: {e}")
         sys.exit(1)
-
 
 def get_storage_metrics(rds_client, cloudwatch_client, threshold: int) -> List[Dict]:
     results = []
@@ -163,7 +137,6 @@ def get_storage_metrics(rds_client, cloudwatch_client, threshold: int) -> List[D
         results.append(storage_data)
     
     return results
-
 
 def export_results(results: List[Dict], output_format: str):
 
@@ -249,7 +222,6 @@ def display_results_rich(results: List[Dict], threshold: int):
     
     console.print(table)
 
-
 def display_results_plain(results: List[Dict]):
     print("\n=== RDS Storage Monitor ===\n")
     print(f"{'Instancia':<30} {'Allocated':<12} {'Used':<12} {'Free':<12} {'% Used':<10}")
@@ -258,7 +230,6 @@ def display_results_plain(results: List[Dict]):
         pct = f"{r.get('used_percentage', '-')}%" if r.get('used_percentage') else "-"
         print(f"{r['identifier'][:30]:<30} {r['allocated_gb']:<12} "
               f"{r.get('used_storage_gb', '-'):<12} {r.get('free_storage_gb', '-'):<12} {pct:<10}")
-
 
 def main():
     start_time = time.time()
@@ -313,7 +284,6 @@ def main():
         ))
     else:
         print(f"\n=== RESUMEN ===\nTotal: {len(results)} | Críticas: {critical} | Advertencia: {warning}\nTiempo: {time_str}")
-
 
 if __name__ == "__main__":
     main()

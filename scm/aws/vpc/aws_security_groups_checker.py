@@ -27,13 +27,6 @@ except ImportError:
     from pathlib import Path as _Path
     def get_output_dir(default="."):
         env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 # -------------------------------------------------------------------
 
 try:
@@ -49,39 +42,22 @@ try:
     from rich.panel import Panel
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn
     RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
+
 try:
     from export_manager import ExportManager
     EXPORT_MANAGER_AVAILABLE = True
 except ImportError:
     EXPORT_MANAGER_AVAILABLE = False
 
-
-except ImportError:
-    RICH_AVAILABLE = False
-
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
-
-try:
-    from utils import get_output_dir
-except ImportError:
-    import os as _os
-    from pathlib import Path as _Path
-    def get_output_dir(default="."):
-        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 
 OUTCOME_DIR = get_output_dir("outcome")
 console = Console() if RICH_AVAILABLE else None
 
 RISKY_PORTS = {22: "SSH", 3389: "RDP", 3306: "MySQL", 5432: "PostgreSQL", 1433: "MSSQL", 27017: "MongoDB", 6379: "Redis"}
-
 
 def get_args():
     parser = argparse.ArgumentParser(description="AWS Security Groups Checker")
@@ -92,14 +68,12 @@ def get_args():
     parser.add_argument("--debug", "-d", action="store_true")
     return parser.parse_args()
 
-
 def get_session(profile: str, region: str):
     try:
         return boto3.Session(profile_name=profile, region_name=region)
     except Exception as e:
         print(f"ERROR: {e}")
         sys.exit(1)
-
 
 def analyze_rule(rule: Dict, direction: str) -> Dict:
     result = {
@@ -141,7 +115,6 @@ def analyze_rule(rule: Dict, direction: str) -> Dict:
     
     return result
 
-
 def analyze_security_groups(ec2_client, vpc_filter: str = "") -> List[Dict]:
     results = []
     
@@ -178,7 +151,6 @@ def analyze_security_groups(ec2_client, vpc_filter: str = "") -> List[Dict]:
             results.append(sg_data)
     
     return results
-
 
 def export_results(results: List[Dict], output_format: str):
 
@@ -252,7 +224,6 @@ def display_results_rich(results: List[Dict]):
             for risk in sg["risk_details"]:
                 console.print(f"    - {risk}")
 
-
 def display_results_plain(results: List[Dict]):
     print("\n=== Security Groups Analysis ===\n")
     print(f"{'ID':<25} {'Nombre':<25} {'Inbound':<10} {'Outbound':<10} {'Riesgos'}")
@@ -260,7 +231,6 @@ def display_results_plain(results: List[Dict]):
     for sg in sorted(results, key=lambda x: x["total_risks"], reverse=True):
         print(f"{sg['group_id']:<25} {sg['group_name'][:25]:<25} "
               f"{len(sg['inbound_rules']):<10} {len(sg['outbound_rules']):<10} {sg['total_risks']}")
-
 
 def main():
     start_time = time.time()
@@ -313,7 +283,6 @@ def main():
         ))
     else:
         print(f"\n=== RESUMEN ===\nTotal: {len(results)} | Con riesgos: {risky_count} | Hallazgos: {total_risks}\nTiempo: {time_str}")
-
 
 if __name__ == "__main__":
     main()

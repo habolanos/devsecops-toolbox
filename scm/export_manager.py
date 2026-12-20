@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import List, Dict, Optional, Any
 from zoneinfo import ZoneInfo
 
-__version__ = "1.8.35"
+__version__ = "1.8.36"
 
 # Por encima de este total de celdas el xlsx se escribe en modo
 # write-only (streaming): openpyxl no mantiene el workbook completo
@@ -417,7 +417,7 @@ r.style.display=r.textContent.toLowerCase().includes(q)?'':'none';}});}}
     def export_all(
         self,
         data: List[Dict],
-        formats: List[str] = ["json", "csv", "excel"],
+        formats: Optional[List[str]] = None,
         metadata: Optional[Dict] = None,
         summary: Optional[Dict] = None,
         organization: Optional[str] = None,
@@ -443,8 +443,10 @@ r.style.display=r.textContent.toLowerCase().includes(q)?'':'none';}});}}
         Returns:
             Diccionario con rutas de archivos generados
         """
+        if formats is None:
+            formats = ["json", "csv", "excel"]
         results = {}
-        
+
         if "json" in formats:
             try:
                 results["json"] = self.export_json(

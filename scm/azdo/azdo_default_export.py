@@ -24,7 +24,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
-__version__ = "1.0.3"
+__version__ = "1.0.4"
 
 # Asegurar que scm/ (padre de azdo/) está en sys.path para importar
 # export_manager / utils cuando el script se ejecuta directo.
@@ -285,9 +285,6 @@ def write_default_reports(
             except UnicodeEncodeError:
                 # Consolas cp1252 (Windows) sin UTF-8
                 print(f"   {'[OK]' if ok else '[!!]'} {fmt.upper()}: {disp}")
-            except UnicodeEncodeError:
-                # Consolas cp1252 (Windows) sin UTF-8
-                print(f"{'[OK]' if ok else '[!!]'} {fmt.upper()}: {path}")
     return out
 
 

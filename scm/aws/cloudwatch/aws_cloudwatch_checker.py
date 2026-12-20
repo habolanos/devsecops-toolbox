@@ -27,13 +27,6 @@ except ImportError:
     from pathlib import Path as _Path
     def get_output_dir(default="."):
         env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 # -------------------------------------------------------------------
 
 try:
@@ -49,37 +42,20 @@ try:
     from rich.panel import Panel
     from rich.progress import Progress, SpinnerColumn, TextColumn
     RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
+
 try:
     from export_manager import ExportManager
     EXPORT_MANAGER_AVAILABLE = True
 except ImportError:
     EXPORT_MANAGER_AVAILABLE = False
 
-
-except ImportError:
-    RICH_AVAILABLE = False
-
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
-
-try:
-    from utils import get_output_dir
-except ImportError:
-    import os as _os
-    from pathlib import Path as _Path
-    def get_output_dir(default="."):
-        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 
 OUTCOME_DIR = get_output_dir("outcome")
 console = Console() if RICH_AVAILABLE else None
-
 
 def get_args():
     parser = argparse.ArgumentParser(description="AWS CloudWatch Alarms Checker")
@@ -90,14 +66,12 @@ def get_args():
     parser.add_argument("--debug", "-d", action="store_true")
     return parser.parse_args()
 
-
 def get_session(profile: str, region: str):
     try:
         return boto3.Session(profile_name=profile, region_name=region)
     except Exception as e:
         print(f"ERROR: {e}")
         sys.exit(1)
-
 
 def analyze_alarms(cloudwatch_client, state_filter: str = "") -> List[Dict]:
     results = []
@@ -158,7 +132,6 @@ def analyze_alarms(cloudwatch_client, state_filter: str = "") -> List[Dict]:
             results.append(alarm_data)
     
     return results
-
 
 def export_results(results: List[Dict], output_format: str):
 
@@ -230,7 +203,6 @@ def display_results_rich(results: List[Dict]):
     
     console.print(table)
 
-
 def display_results_plain(results: List[Dict]):
     print("\n=== CloudWatch Alarms ===\n")
     print(f"{'Alarma':<35} {'Estado':<15} {'Métrica':<20} {'Acciones':<10}")
@@ -238,7 +210,6 @@ def display_results_plain(results: List[Dict]):
     for alarm in sorted(results, key=lambda x: (x["state"] != "ALARM", x["name"])):
         actions = "Yes" if alarm["actions_enabled"] else "No"
         print(f"{alarm['name'][:35]:<35} {alarm['state']:<15} {alarm.get('metric_name', '-')[:20]:<20} {actions:<10}")
-
 
 def main():
     start_time = time.time()
@@ -292,7 +263,6 @@ def main():
         ))
     else:
         print(f"\n=== RESUMEN ===\nTotal: {len(results)} | ALARM: {in_alarm} | OK: {ok} | INSUFFICIENT: {insufficient}\nTiempo: {time_str}")
-
 
 if __name__ == "__main__":
     main()

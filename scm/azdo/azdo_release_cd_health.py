@@ -96,7 +96,7 @@ try:
 except ImportError:
     MATPLOTLIB_AVAILABLE = False
 
-__version__ = "1.8.45"
+__version__ = "1.8.46"
 __author__ = "Harold Adrian"
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -112,7 +112,7 @@ DEFAULT_THREADS  = 8
 
 PROD_KEYWORDS: Set[str] = {
     "prod", "prd", "production", "produccion", "productivo",
-    "producción", "live", "prd01", "prd1", "productivo",
+    "producción", "live", "prd01", "prd1", "productiva",
 }
 
 CONS_OK      = "OK"

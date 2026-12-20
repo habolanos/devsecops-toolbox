@@ -29,13 +29,6 @@ except ImportError:
     from pathlib import Path as _Path
     def get_output_dir(default="."):
         env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 # -------------------------------------------------------------------
 
 try:
@@ -51,37 +44,20 @@ try:
     from rich.panel import Panel
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn
     RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
+
 try:
     from export_manager import ExportManager
     EXPORT_MANAGER_AVAILABLE = True
 except ImportError:
     EXPORT_MANAGER_AVAILABLE = False
 
-
-except ImportError:
-    RICH_AVAILABLE = False
-
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
-
-try:
-    from utils import get_output_dir
-except ImportError:
-    import os as _os
-    from pathlib import Path as _Path
-    def get_output_dir(default="."):
-        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 
 OUTCOME_DIR = get_output_dir("outcome")
 console = Console() if RICH_AVAILABLE else None
-
 
 def get_args():
     parser = argparse.ArgumentParser(description="AWS IAM Users & Policies Checker")
@@ -91,7 +67,6 @@ def get_args():
     parser.add_argument("--debug", "-d", action="store_true", help="Enable debug mode")
     return parser.parse_args()
 
-
 def get_session(profile: str, region: str):
     try:
         session = boto3.Session(profile_name=profile, region_name=region)
@@ -99,7 +74,6 @@ def get_session(profile: str, region: str):
     except Exception as e:
         print(f"ERROR: No se pudo crear sesión AWS: {e}")
         sys.exit(1)
-
 
 def get_iam_users(iam_client) -> List[Dict]:
     users = []
@@ -110,7 +84,6 @@ def get_iam_users(iam_client) -> List[Dict]:
             users.append(user)
     
     return users
-
 
 def get_user_details(iam_client, username: str) -> Dict:
     details = {
@@ -176,7 +149,6 @@ def get_user_details(iam_client, username: str) -> Dict:
     
     return details
 
-
 def analyze_security_risks(user_details: Dict) -> List[str]:
     risks = []
     
@@ -200,7 +172,6 @@ def analyze_security_risks(user_details: Dict) -> List[str]:
         risks.append("Sin políticas ni grupos asignados")
     
     return risks
-
 
 def export_results(results: List[Dict], output_format: str):
 
@@ -274,7 +245,6 @@ def display_results_rich(results: List[Dict]):
             for risk in user["security_risks"]:
                 console.print(f"    - {risk}")
 
-
 def display_results_plain(results: List[Dict]):
     print("\n=== IAM Users Analysis ===\n")
     print(f"{'Usuario':<30} {'MFA':<6} {'Keys':<6} {'Políticas':<10} {'Grupos':<8} {'Riesgos':<10}")
@@ -287,7 +257,6 @@ def display_results_plain(results: List[Dict]):
         print(f"{user['username']:<30} {mfa_status:<6} {len(user['access_keys']):<6} "
               f"{len(user['attached_policies']) + len(user['inline_policies']):<10} "
               f"{len(user['groups']):<8} {risks:<10}")
-
 
 def main():
     start_time = time.time()
@@ -382,7 +351,6 @@ def main():
         print(f"Con MFA: {users_with_mfa} | Sin MFA: {len(results) - users_with_mfa}")
         print(f"Con riesgos: {users_with_risks}")
         print(f"Tiempo de ejecución: {time_str}")
-
 
 if __name__ == "__main__":
     main()

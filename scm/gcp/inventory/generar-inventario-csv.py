@@ -970,16 +970,16 @@ def main():
             instance_count = 0
 
             step_fns = [
-                lambda: step_clusters(p, out_dir, args.delimiter),
-                lambda: step_deployments(p, out_dir, args.delimiter, clusters, exclude_ns),
-                lambda: step_services(p, out_dir, args.delimiter, clusters, exclude_ns),
-                lambda: step_cloudsql(p, out_dir, args.delimiter),
-                lambda: step_clouddatabases(p, out_dir, args.delimiter, instance_count),
-                lambda: step_ingress(p, out_dir, args.delimiter, clusters, exclude_ns),
-                lambda: step_cloudrun(p, out_dir, args.delimiter),
-                lambda: step_pubsub(p, out_dir, args.delimiter),
-                lambda: step_gateways(p, out_dir, args.delimiter, clusters, exclude_ns),
-                lambda: step_httproutes(p, out_dir, args.delimiter, clusters, exclude_ns),
+                lambda p=p, out_dir=out_dir: step_clusters(p, out_dir, args.delimiter),
+                lambda p=p, out_dir=out_dir, clusters=clusters: step_deployments(p, out_dir, args.delimiter, clusters, exclude_ns),
+                lambda p=p, out_dir=out_dir, clusters=clusters: step_services(p, out_dir, args.delimiter, clusters, exclude_ns),
+                lambda p=p, out_dir=out_dir: step_cloudsql(p, out_dir, args.delimiter),
+                lambda p=p, out_dir=out_dir, instance_count=instance_count: step_clouddatabases(p, out_dir, args.delimiter, instance_count),
+                lambda p=p, out_dir=out_dir, clusters=clusters: step_ingress(p, out_dir, args.delimiter, clusters, exclude_ns),
+                lambda p=p, out_dir=out_dir: step_cloudrun(p, out_dir, args.delimiter),
+                lambda p=p, out_dir=out_dir: step_pubsub(p, out_dir, args.delimiter),
+                lambda p=p, out_dir=out_dir, clusters=clusters: step_gateways(p, out_dir, args.delimiter, clusters, exclude_ns),
+                lambda p=p, out_dir=out_dir, clusters=clusters: step_httproutes(p, out_dir, args.delimiter, clusters, exclude_ns),
             ]
 
             for i, fn in enumerate(step_fns, 1):
@@ -989,7 +989,7 @@ def main():
                 try:
                     if i == 4:
                         instance_count = fn()
-                        step_fns[4] = lambda ic=instance_count: step_clouddatabases(p, out_dir, args.delimiter, ic)
+                        step_fns[4] = lambda p=p, out_dir=out_dir, ic=instance_count: step_clouddatabases(p, out_dir, args.delimiter, ic)
                     else:
                         fn()
                     elapsed = time.time() - step_start

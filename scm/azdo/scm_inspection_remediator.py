@@ -66,7 +66,7 @@ CONFIG_FILE = SCM_ROOT / "config.json"
 DEFAULT_STAGE = "SCM Inspection"
 DEFAULT_PENDING_VALUE = "TBD"
 
-__version__ = "1.0.7"
+__version__ = "1.0.8"
 __author__ = "Harold Adrian"
 
 console = Console()
@@ -402,7 +402,7 @@ def simplify_scope_rules(rules: list, definition: dict,
         # Una copia env existente SOBRESCRIBE a la release-level (incluye
         # flags isSecret/allowOverride): si algún stage tiene la var con
         # atributos que el fix debe cambiar, su regla env debe quedarse.
-        def _needs_env(r):
+        def _needs_env(r, name=name, val=val, sec=sec):
             for pool in (envs, rel_envs):
                 ev = (pool.get(r.get("stage") or "", {})
                       .get("variables") or {}).get(name)

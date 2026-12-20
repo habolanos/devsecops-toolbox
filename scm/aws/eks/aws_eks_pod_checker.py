@@ -63,17 +63,16 @@ try:
     from rich.progress import Progress, SpinnerColumn, TextColumn
     from rich.prompt import Prompt, IntPrompt
     RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
+
 try:
     from export_manager import ExportManager
     EXPORT_MANAGER_AVAILABLE = True
 except ImportError:
     EXPORT_MANAGER_AVAILABLE = False
 
-
-except ImportError:
-    RICH_AVAILABLE = False
-
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
 
 OUTCOME_DIR = get_output_dir("outcome")

@@ -316,6 +316,7 @@ class DashboardGenerator:
 
     def _add_summary_sheet(self, ws) -> None:
         """Agrega hoja de resumen."""
+        from openpyxl.styles import Font
         ws['A1'] = "Pub/Sub Monitor - Resumen"
         ws['A1'].font = Font(bold=True, size=14)
 

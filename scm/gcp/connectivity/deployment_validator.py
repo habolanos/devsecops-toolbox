@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import base64
+import socket
 import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -62,7 +63,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # CONFIGURACIÓN Y CONSTANTES
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
 
 DEFAULT_PROJECT_ID = "cpl-corp-cial-prod-17042024"

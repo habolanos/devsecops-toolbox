@@ -27,13 +27,6 @@ except ImportError:
     from pathlib import Path as _Path
     def get_output_dir(default="."):
         env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 # -------------------------------------------------------------------
 
 try:
@@ -50,37 +43,20 @@ try:
     from rich.tree import Tree
     from rich.progress import Progress, SpinnerColumn, TextColumn
     RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
+
 try:
     from export_manager import ExportManager
     EXPORT_MANAGER_AVAILABLE = True
 except ImportError:
     EXPORT_MANAGER_AVAILABLE = False
 
-
-except ImportError:
-    RICH_AVAILABLE = False
-
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
-
-try:
-    from utils import get_output_dir
-except ImportError:
-    import os as _os
-    from pathlib import Path as _Path
-    def get_output_dir(default="."):
-        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 
 OUTCOME_DIR = get_output_dir("outcome")
 console = Console() if RICH_AVAILABLE else None
-
 
 def get_args():
     parser = argparse.ArgumentParser(description="AWS VPC Networks Checker")
@@ -91,7 +67,6 @@ def get_args():
     parser.add_argument("--debug", "-d", action="store_true")
     return parser.parse_args()
 
-
 def get_session(profile: str, region: str):
     try:
         return boto3.Session(profile_name=profile, region_name=region)
@@ -99,13 +74,11 @@ def get_session(profile: str, region: str):
         print(f"ERROR: {e}")
         sys.exit(1)
 
-
 def get_name_tag(tags: List[Dict]) -> str:
     for tag in tags or []:
         if tag.get("Key") == "Name":
             return tag.get("Value", "")
     return ""
-
 
 def analyze_vpcs(ec2_client, vpc_filter: str = "") -> List[Dict]:
     results = []
@@ -184,7 +157,6 @@ def analyze_vpcs(ec2_client, vpc_filter: str = "") -> List[Dict]:
     
     return results
 
-
 def export_results(results: List[Dict], output_format: str):
 
     """Exporta resultados usando ExportManager centralizado con fallback."""
@@ -258,7 +230,6 @@ def display_results_rich(results: List[Dict]):
         console.print(tree)
         console.print()
 
-
 def display_results_plain(results: List[Dict]):
     print("\n=== VPC Networks ===\n")
     for vpc in results:
@@ -267,7 +238,6 @@ def display_results_plain(results: List[Dict]):
         print(f"  Subnets: {len(vpc['subnets'])} | Route Tables: {len(vpc['route_tables'])}")
         print(f"  IGWs: {len(vpc['internet_gateways'])} | NAT GWs: {len(vpc['nat_gateways'])}")
         print()
-
 
 def main():
     start_time = time.time()
@@ -319,7 +289,6 @@ def main():
         ))
     else:
         print(f"\n=== RESUMEN ===\nVPCs: {len(results)} | Subnets: {total_subnets} | NAT GWs: {total_nats}\nTiempo: {time_str}")
-
 
 if __name__ == "__main__":
     main()

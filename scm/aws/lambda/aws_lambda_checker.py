@@ -27,13 +27,6 @@ except ImportError:
     from pathlib import Path as _Path
     def get_output_dir(default="."):
         env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 # -------------------------------------------------------------------
 
 try:
@@ -49,39 +42,22 @@ try:
     from rich.panel import Panel
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn
     RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
+
 try:
     from export_manager import ExportManager
     EXPORT_MANAGER_AVAILABLE = True
 except ImportError:
     EXPORT_MANAGER_AVAILABLE = False
 
-
-except ImportError:
-    RICH_AVAILABLE = False
-
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
-
-try:
-    from utils import get_output_dir
-except ImportError:
-    import os as _os
-    from pathlib import Path as _Path
-    def get_output_dir(default="."):
-        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 
 OUTCOME_DIR = get_output_dir("outcome")
 console = Console() if RICH_AVAILABLE else None
 
 DEPRECATED_RUNTIMES = ["python2.7", "python3.6", "python3.7", "nodejs10.x", "nodejs12.x", "ruby2.5", "dotnetcore2.1", "dotnetcore3.1"]
-
 
 def get_args():
     parser = argparse.ArgumentParser(description="AWS Lambda Functions Checker")
@@ -92,14 +68,12 @@ def get_args():
     parser.add_argument("--debug", "-d", action="store_true")
     return parser.parse_args()
 
-
 def get_session(profile: str, region: str):
     try:
         return boto3.Session(profile_name=profile, region_name=region)
     except Exception as e:
         print(f"ERROR: {e}")
         sys.exit(1)
-
 
 def analyze_functions(lambda_client, name_filter: str = "") -> List[Dict]:
     results = []
@@ -156,7 +130,6 @@ def analyze_functions(lambda_client, name_filter: str = "") -> List[Dict]:
             results.append(func_data)
     
     return results
-
 
 def export_results(results: List[Dict], output_format: str):
 
@@ -225,14 +198,12 @@ def display_results_rich(results: List[Dict]):
     
     console.print(table)
 
-
 def display_results_plain(results: List[Dict]):
     print("\n=== Lambda Functions ===\n")
     print(f"{'Función':<35} {'Runtime':<15} {'Memoria':<10} {'Timeout':<10}")
     print("-" * 75)
     for func in sorted(results, key=lambda x: x["name"]):
         print(f"{func['name'][:35]:<35} {func['runtime']:<15} {func['memory_mb']:<10} {func['timeout_sec']}s")
-
 
 def main():
     start_time = time.time()
@@ -285,7 +256,6 @@ def main():
         ))
     else:
         print(f"\n=== RESUMEN ===\nTotal: {len(results)} | Deprecados: {deprecated} | En VPC: {in_vpc}\nTiempo: {time_str}")
-
 
 if __name__ == "__main__":
     main()

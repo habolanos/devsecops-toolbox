@@ -27,13 +27,6 @@ except ImportError:
     from pathlib import Path as _Path
     def get_output_dir(default="."):
         env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 # -------------------------------------------------------------------
 
 try:
@@ -49,37 +42,20 @@ try:
     from rich.panel import Panel
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn, TimeElapsedColumn
     RICH_AVAILABLE = True
+except ImportError:
+    RICH_AVAILABLE = False
+
 try:
     from export_manager import ExportManager
     EXPORT_MANAGER_AVAILABLE = True
 except ImportError:
     EXPORT_MANAGER_AVAILABLE = False
 
-
-except ImportError:
-    RICH_AVAILABLE = False
-
-__version__ = "1.8.32"
+__version__ = "1.8.33"
 __author__ = "Harold Adrian"
-
-try:
-    from utils import get_output_dir
-except ImportError:
-    import os as _os
-    from pathlib import Path as _Path
-    def get_output_dir(default="."):
-        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
-        if env:
-            p = _Path(env)
-            p.mkdir(parents=True, exist_ok=True)
-            return p
-        p = _Path(default)
-        p.mkdir(parents=True, exist_ok=True)
-        return p
 
 OUTCOME_DIR = get_output_dir("outcome")
 console = Console() if RICH_AVAILABLE else None
-
 
 def get_args():
     parser = argparse.ArgumentParser(description="AWS ECR Repository Checker")
@@ -90,14 +66,12 @@ def get_args():
     parser.add_argument("--debug", "-d", action="store_true")
     return parser.parse_args()
 
-
 def get_session(profile: str, region: str):
     try:
         return boto3.Session(profile_name=profile, region_name=region)
     except Exception as e:
         print(f"ERROR: {e}")
         sys.exit(1)
-
 
 def analyze_repositories(ecr_client, repo_filter: str = "") -> List[Dict]:
     results = []
@@ -168,7 +142,6 @@ def analyze_repositories(ecr_client, repo_filter: str = "") -> List[Dict]:
     
     return results
 
-
 def export_results(results: List[Dict], output_format: str):
 
     """Exporta resultados usando ExportManager centralizado con fallback."""
@@ -236,14 +209,12 @@ def display_results_rich(results: List[Dict]):
     
     console.print(table)
 
-
 def display_results_plain(results: List[Dict]):
     print("\n=== ECR Repositories ===\n")
     print(f"{'Repositorio':<40} {'Imágenes':<10} {'Tamaño':<12} {'Scan':<8}")
     print("-" * 75)
     for repo in sorted(results, key=lambda x: x["image_count"], reverse=True):
         print(f"{repo['name'][:40]:<40} {repo['image_count']:<10} {repo['total_size_mb']:<12} {'Yes' if repo['scan_on_push'] else 'No':<8}")
-
 
 def main():
     start_time = time.time()
@@ -296,7 +267,6 @@ def main():
         ))
     else:
         print(f"\n=== RESUMEN ===\nRepositorios: {len(results)} | Imágenes: {total_images} | Tamaño: {total_size:.2f} MB\nTiempo: {time_str}")
-
 
 if __name__ == "__main__":
     main()
