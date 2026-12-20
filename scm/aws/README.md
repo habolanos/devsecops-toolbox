@@ -50,28 +50,49 @@ python tools.py --profile my-profile --region us-west-2
 | 9 | Kubernetes | EKS Cluster Checker | gcp_cluster_checker | Clusters, node groups, addons |
 | 10 | Artifacts | ECR Repository Checker | artifact-registry | Repositorios, imágenes, policies |
 | 11 | Compute | EC2 Instances Checker | gcp_monitor | Instancias, estado, networking |
-| 20 | Monitoring | **CloudWatch Metrics Monitor** *(nuevo)* | gcp_monitor | Métricas de EC2, RDS, EKS, Lambda |
-| 41 | Monitoring | **ECS Fargate Metrics Monitor** *(nuevo)* | cloud-run | Requests, latencia p95, CPU%, memoria% y errores de ECS Fargate |
+| 12 | Compute | Lambda Functions Checker | cloud-functions | Funciones Lambda, runtime, memoria, timeouts |
 | 13 | Monitoring | CloudWatch Alarms Checker | gcp_monitor | Alarmas, estado, acciones |
-| 14 | Database | **EBS Volume Checker** *(nuevo)* | gcp_disk_checker | Volúmenes EBS: cifrado, snapshots, adjuntos |
-| 15 | Kubernetes | **EKS Pod Monitor** *(nuevo)* | gke_monitor_pod | CPU/memoria por pod (kubectl top pods) |
-| 16 | Kubernetes | **EKS Node Monitor** *(nuevo)* | gke_monitor_node | Estado y recursos de nodos EKS |
-| 17 | Security | **Secrets Manager & SSM** *(nuevo)* | gcp_secrets_configmaps_checker | Secretos, rotación, parámetros SSM |
-| 18 | Networking | **WAF Web ACL Checker** *(nuevo)* | cloud-armor | WAF v2: Web ACLs, reglas, logging |
-| 19 | Inventory | **AWS Inventory Generator** *(nuevo)* | generar-inventario-csv | Inventario EKS/RDS/EC2/ELB/Lambda/S3 |
-| 42 | Reports | **CloudTrail Event Tracker** *(nuevo)* | gcp_event_tracker | Rastreo de eventos CloudTrail por usuario/recurso/acción con severidad |
-| 43 | Monitoring | **SQS/SNS Monitor** *(nuevo)* | gcp_pubsub_monitor | Backlog, edad, DLQ de colas SQS y suscripciones SNS |
-| 44 | ECS | **ECS Health Analyzer** *(nuevo)* | gcp_cloudrun_health_analyzer | Desired vs running, rollouts, stopped tasks |
-| 45 | ECS | **ECS Security Auditor** *(nuevo)* | gcp_cloudrun_security_auditor | IP pública, secretos en env, privileged, root, EFS |
-| 46 | ECS | **ECS Cost Analyzer** *(nuevo)* | gcp_cloudrun_cost_analyzer | Estimación mensual Fargate (vCPU + GB) |
-| 47 | ECS | **ECS Deployment Validator** *(nuevo)* | gcp_cloudrun_deployment_validator | Circuit breaker, health grace, imagen ECR, healthcheck |
-| 48 | ECS | **ECS Dependency Mapper** *(nuevo)* | gcp_cloudrun_dependency_mapper | Servicio → TG → LB → subnets/SGs |
-| 49 | ECS | **ECS Traffic Analyzer** *(nuevo)* | gcp_cloudrun_traffic_analyzer | Deployments PRIMARY/ACTIVE, rollouts, RequestCount |
-| 50 | ECS | **ECS VPC IP Diagnostic** *(nuevo)* | gcp_cloudrun_vpc_ip_diagnostic | IPs disponibles por subnet vs desired tasks |
-| 51 | ECS | **ECS Executive Dashboard** *(nuevo)* | gcp_cloudrun_executive_dashboard | KPIs de flota, export HTML con gráficos |
-| 52 | ECS | **App Runner Checker** *(nuevo)* | gcp_cloudrun_checker | Servicios App Runner: estado, fuente ECR/GitHub, egress VPC, auto-deploys |
-| 53 | IAM & Security | **IAM Service Accounts Checker** *(nuevo)* | gcp_service_account_checker | Roles de servicio, instance profiles, access keys sin rotar/usar |
-| 54 | IAM & Security | **IAM Multi-Account Reporter** *(nuevo)* | gcp_sa_multi_project_reporter | Matriz IAM entre perfiles: users, roles, MFA% por cuenta |
+| 14 | Database | EBS Volume Checker | gcp_disk_checker | Volúmenes EBS: cifrado, snapshots, adjuntos |
+| 15 | Kubernetes | EKS Pod Monitor | gke_monitor_pod | CPU/memoria por pod (kubectl top pods) |
+| 16 | Kubernetes | EKS Node Monitor | gke_monitor_node | Estado y recursos de nodos EKS |
+| 17 | Security | Secrets Manager & SSM | gcp_secrets_configmaps_checker | Secretos, rotación, parámetros SSM |
+| 18 | Networking | WAF Web ACL Checker | cloud-armor | WAF v2: Web ACLs, reglas, logging |
+| 19 | Inventory | AWS Inventory Generator | generar-inventario-csv | Inventario EKS/RDS/EC2/ELB/Lambda/S3 |
+| 20 | Monitoring | CloudWatch Metrics Monitor | gcp_monitor | Métricas de EC2, RDS, EKS, Lambda |
+| 21 | Kubernetes | EKS Deployments Report | gke_deployments_report | Reporte detallado de deployments en EKS |
+| 22 | Database | RDS Database Checker | gcp_database_checker | Bases de datos por instancia RDS |
+| 23 | Database | RDS Comparator | gcp_sql_comparator | Compara instancias RDS entre regiones o cuentas |
+| 24 | Networking | API Gateway Checker | gateway-services | API Gateways, stages, métodos y autorizaciones |
+| 25 | Networking | VPC IP Addresses Checker | gcp_ip_addresses_checker | Capacidad de red de VPCs y subnets |
+| 26 | Kubernetes | EKS Pod Connectivity Checker | pod_connectivity_checker | Conectividad desde pods EKS a RDS |
+| 27 | Kubernetes | EKS Deployment Validator | deployment_validator | Configuración y conectividad de deployments EKS |
+| 28 | Compute | Lambda Functions Analyzer | gcp_cloud_functions_analyzer | Análisis profundo Lambda: seguridad, costos, performance |
+| 29 | Artifacts | ECR Image Filter | tag_filter | Filtra y exporta imágenes ECR a Excel |
+| 30 | Reports | AWS Reports Viewer | gcp_reports_viewer | Gráficos HTML desde reportes JSON |
+| 31 | Compute | Lambda Cost Analyzer | gcp_cloud_functions_analyzer | Costos y optimización de funciones Lambda |
+| 32 | Consolidation | AWS Infrastructure Consolidator | gcp_infrastructure_consolidator | Consolida ALB→TG→targets, huérfanos |
+| 33 | Consolidation | AWS Unified Infrastructure Dashboard | gcp_unified_infrastructure_dashboard | Dashboard ejecutivo unificado con alertas |
+| 34 | Compute | Lambda Health Analyzer | gcp_cloud_functions_analyzer | Salud y rendimiento de funciones Lambda |
+| 35 | Kubernetes | EKS Deployments Off Analyzer | gcp_deployments_off_analyzer | Deployments no running con diagnóstico |
+| 36 | Compute | Lambda Security Auditor | gcp_cloud_functions_analyzer | Auditoría de seguridad en funciones Lambda |
+| 37 | IAM & Security | IAM Service Linked Roles Checker | gcp_service_account_checker | Service Linked Roles y permisos |
+| 38 | IAM & Security | IAM Service Linked Roles Reporter | gcp_sa_multi_project_reporter | Reporte multi-cuenta de Service Linked Roles |
+| 39 | Kubernetes | EKS Deploy Dependency Checker | deploy_dependency_checker | Dependencias de deployments EKS |
+| 40 | Inventory | AWS Inventory Consolidator | gcp_infrastructure_consolidator | Inventario multi-región y multi-cuenta |
+| 41 | Monitoring | ECS Fargate Metrics Monitor | cloud-run | Requests, latencia p95, CPU%, memoria% y errores de ECS Fargate |
+| 42 | Reports | CloudTrail Event Tracker | gcp_event_tracker | Rastreo de eventos CloudTrail por usuario/recurso/acción con severidad |
+| 43 | Monitoring | SQS/SNS Monitor | gcp_pubsub_monitor | Backlog, edad, DLQ de colas SQS y suscripciones SNS |
+| 44 | ECS | ECS Health Analyzer | gcp_cloudrun_health_analyzer | Desired vs running, rollouts, stopped tasks |
+| 45 | ECS | ECS Security Auditor | gcp_cloudrun_security_auditor | IP pública, secretos en env, privileged, root, EFS |
+| 46 | ECS | ECS Cost Analyzer | gcp_cloudrun_cost_analyzer | Estimación mensual Fargate (vCPU + GB) |
+| 47 | ECS | ECS Deployment Validator | gcp_cloudrun_deployment_validator | Circuit breaker, health grace, imagen ECR, healthcheck |
+| 48 | ECS | ECS Dependency Mapper | gcp_cloudrun_dependency_mapper | Servicio → TG → LB → subnets/SGs |
+| 49 | ECS | ECS Traffic Analyzer | gcp_cloudrun_traffic_analyzer | Deployments PRIMARY/ACTIVE, rollouts, RequestCount |
+| 50 | ECS | ECS VPC IP Diagnostic | gcp_cloudrun_vpc_ip_diagnostic | IPs disponibles por subnet vs desired tasks |
+| 51 | ECS | ECS Executive Dashboard | gcp_cloudrun_executive_dashboard | KPIs de flota, export HTML con gráficos |
+| 52 | ECS | App Runner Checker | gcp_cloudrun_checker | Servicios App Runner: estado, fuente ECR/GitHub, egress VPC, auto-deploys |
+| 53 | IAM & Security | IAM Service Accounts Checker | gcp_service_account_checker | Roles de servicio, instance profiles, access keys sin rotar/usar |
+| 54 | IAM & Security | IAM Multi-Account Reporter | gcp_sa_multi_project_reporter | Matriz IAM entre perfiles: users, roles, MFA% por cuenta |
 | A | Sistema | Ejecutar Todos | — | Corre todos los checkers automáticamente |
 | Q | Sistema | Salir | — | Salir del menú |
 

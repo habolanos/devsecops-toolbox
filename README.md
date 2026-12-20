@@ -1,7 +1,7 @@
 # 🔐 DevSecOps Toolbox
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.9.134-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.9.135-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/python-3.11+-blue.svg" alt="Python">
   <img src="https://img.shields.io/badge/license-GNUv3-green.svg" alt="License">
   <img src="https://img.shields.io/badge/docker-ready-blue.svg" alt="Docker">
@@ -39,7 +39,7 @@
 | Característica | Descripción |
 |---------------|-------------|
 | 🎯 **Launcher Unificado** | Menú interactivo Rich con lanzador centralizado para GCP, Azure, AWS, AZDO, Terminal y KPI Analyzer |
-| ☁️ **Multi-Cloud** | 60+ herramientas nativas para GCP, Azure Cloud, Azure DevOps y AWS |
+| ☁️ **Multi-Cloud** | 190+ herramientas nativas para GCP, Azure Cloud, Azure DevOps y AWS |
 | 📊 **KPI Analyzer Pro** | Modelo de madurez DevSecOps de 6 niveles con dashboards y análisis DORA |
 | 🧪 **Testing Profesional** | Suite de tests unitarios e integración con pytest (meta 70%+ cobertura) |
 | 🐳 **Docker Ready** | Contenedor con Azure CLI, AWS CLI, gcloud, kubectl, Terraform y dependencias Python |
@@ -921,7 +921,7 @@ python scm/main.py
 
 ```bash
 # 1. Leer documentación
-cat DASHBOARD_README.md
+cat docs/dashboard_project/DASHBOARD_README.md
 
 # 2. Ejecutar orquestador (Tool 26)
 python scm/azdo/dashboard_consolidator.py \
@@ -939,12 +939,12 @@ open outcome/dashboard/dashboard.html
 
 ### Documentación Completa
 
-- 📖 **[DASHBOARD_README.md](DASHBOARD_README.md)** - Índice de documentación
-- 📋 **[DASHBOARD_EXECUTIVE_SUMMARY.md](DASHBOARD_EXECUTIVE_SUMMARY.md)** - Resumen ejecutivo
-- 🏗️ **[DASHBOARD_ARCHITECTURE.md](DASHBOARD_ARCHITECTURE.md)** - Arquitectura técnica
-- 📊 **[DASHBOARD_REUSABILITY_MATRIX.md](DASHBOARD_REUSABILITY_MATRIX.md)** - Matriz de reutilización
-- 🎯 **[DASHBOARD_ACTION_PLAN.md](DASHBOARD_ACTION_PLAN.md)** - Plan de acción
-- 💻 **[DASHBOARD_CODE_EXAMPLES.md](DASHBOARD_CODE_EXAMPLES.md)** - Ejemplos de código
+- 📖 **[DASHBOARD_README.md](docs/dashboard_project/DASHBOARD_README.md)** - Índice de documentación
+- 📋 **[DASHBOARD_EXECUTIVE_SUMMARY.md](docs/dashboard_project/DASHBOARD_EXECUTIVE_SUMMARY.md)** - Resumen ejecutivo
+- 🏗️ **[DASHBOARD_ARCHITECTURE.md](docs/dashboard_project/DASHBOARD_ARCHITECTURE.md)** - Arquitectura técnica
+- 📊 **[DASHBOARD_REUSABILITY_MATRIX.md](docs/dashboard_project/DASHBOARD_REUSABILITY_MATRIX.md)** - Matriz de reutilización
+- 🎯 **[DASHBOARD_ACTION_PLAN.md](docs/dashboard_project/DASHBOARD_ACTION_PLAN.md)** - Plan de acción
+- 💻 **[DASHBOARD_CODE_EXAMPLES.md](docs/dashboard_project/DASHBOARD_CODE_EXAMPLES.md)** - Ejemplos de código
 
 ---
 
@@ -1204,13 +1204,13 @@ devsecops-toolbox/
 │   ├── main.py                   # Launcher principal (ejecuta wizard en 1a ejecucion)
 │   ├── setup/                    # Wizard de configuración inicial
 │   ├── gcp/                      # Herramientas GCP
-│   ├── azure/                    # Herramientas Azure (26+ herramientas SRE)
+│   ├── azure/                    # Herramientas Azure (39 herramientas SRE)
 │   │   ├── monitoring/azure_monitor_metrics.py  # Métricas Azure Monitor
 │   │   ├── container-apps/azure_container_apps_metrics_monitor.py  # Tool 26
 │   │   └── ...
 │   ├── azdo/                     # Herramientas AZDO
 │   │   ├── pipeline_cd_update_release/  # Tool 42: Release Updater
-│   │   ├── pipeline_cd_clone.py         # Tool 43: Pipeline CD Clone
+│   │   ├── pipeline_cd_clone/           # Tool 43: Pipeline CD Clone
 │   │   └── ...
 │   ├── aws/                      # Herramientas AWS
 │   ├── terminal/                 # Scripts universales (agnostic cloud)

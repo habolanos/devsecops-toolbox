@@ -325,10 +325,10 @@ Los siguientes directorios se montan desde el host:
 
 ## 📚 Recursos Adicionales
 
-- [Dockerfile](./Dockerfile)
-- [docker-compose.yml](./docker-compose.yml)
+- [Dockerfile](../../docker/Dockerfile)
+- [docker-compose.yml](../../docker/docker-compose.yml)
 - [README.md](./README.md)
-- [README.version.md](./README.version.md)
+- [README.version.md](../../README.version.md)
 
 ---
 

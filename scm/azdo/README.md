@@ -1,6 +1,6 @@
 # Azure DevOps Tools — SCM Toolbox
 
-**22 herramientas Python** para auditoría, análisis y gestión de pipelines, políticas de ramas y pull requests en **Azure DevOps**. Incluye **Pipeline Updater Template (Tool 41)** y **Pipeline Rollback** con 3 métodos de restauración. Todas las herramientas usan la API REST de AzDO v7.2 con autenticación por PAT y ofrecen salida enriquecida en consola (Rich). **Todas generan siempre JSON + HTML en `outcome/`** (ver [Salida por defecto](#salida-por-defecto-json--html)); formatos extra vía `--output` en CLI directa.
+**46 herramientas Python** para auditoría, análisis y gestión de pipelines, políticas de ramas y pull requests en **Azure DevOps**. Incluye **Pipeline Updater Template (Tool 41)** y **Pipeline Rollback** con 3 métodos de restauración. Todas las herramientas usan la API REST de AzDO v7.2 con autenticación por PAT y ofrecen salida enriquecida en consola (Rich). **Todas generan siempre JSON + HTML en `outcome/`** (ver [Salida por defecto](#salida-por-defecto-json--html)); formatos extra vía `--output` en CLI directa.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ```
 devsecops-toolbox/scm/azdo/
-├── tools.py                       # Launcher interactivo unificado (22 herramientas)
+├── tools.py                       # Launcher interactivo unificado (46 herramientas)
 ├── azdo_pr_master_checker.py      # Herramienta 1 — PRs hacia master + validación CD
 ├── azdo_pr_pipeline_analyzer.py   # Herramienta 1b — Análisis PRs multi-rama + CD + releases
 ├── azdo_pr_abandoner.py           # Opción 53 — Abandonar PRs por IDs (csv)
@@ -170,6 +170,8 @@ python tools.py
   Q   ⚙️  Sistema              Salir
 ```
 
+> **Nota:** el ejemplo muestra una vista abreviada; el menú real lista las **46 herramientas** agrupadas por categoría (ver [índice completo](#índice-de-herramientas)).
+
 **Comportamiento:**
 - Si `config.json` existe, los valores de PAT / org / proyecto se usan como defaults (solo presionas Enter).
 - La opción **A** ejecuta las herramientas 1-4 secuencialmente (no incluye la 5 por requerir un ID específico).
@@ -196,6 +198,59 @@ outcome/
 ---
 
 ## Herramientas
+
+### Índice de herramientas
+
+| # | Grupo | Herramienta | Script |
+|---|-------|-------------|--------|
+| 1 | 📬 Pull Requests | PR Master Checker | `azdo_pr_master_checker.py` |
+| 1b | 📬 Pull Requests | PR Pipeline Analyzer | `azdo_pr_pipeline_analyzer.py` |
+| 1c | 📬 Pull Requests | PR Abandoner | `azdo_pr_abandoner.py` |
+| 2 | 🔒 Políticas | Branch Policy Checker | `azdo_branch_policy_checker.py` |
+| 2b | 🔒 Políticas | Branch Lock Checker | `azdo_branch_lock_checker.py` |
+| 3 | 🚀 Releases & CD | Release CD Health | `azdo_release_cd_health.py` |
+| 4 | 🌪️ Drift | Pipeline Drift Analyzer | `azdo_pipeline_drift.py` |
+| 5 | 🚀 Releases & CD | Release Deep Dive | `azdo_release_deep_dive.py` |
+| 6 | ✅ Validación | Task Validator | `azdo_task_validator.py` |
+| 7 | 🛡️ Seguridad | Pipeline Logs Scanner | `azdo_scan_pipeline_logs.py` |
+| 8 | 🛡️ Seguridad | Repo Vulnerabilities Scanner | `azdo_scan_repos_vulnerabilities.py` |
+| 9 | 📋 Inventario | CICD Inventory | `cicd_inventory.py` |
+| 10 | 📋 Inventario | GKE Pipelines Inventory | `cicd_inventory_gke_pipelines.py` |
+| 11 | 📋 Inventario | Pending Approvals | `cicd_inventory_pending_approvals.py` |
+| 12 | 📋 Inventario | Branches Created | `cicd_inventory_branches_created.py` |
+| 13 | 📋 Inventario | Hotfix Branches Inventory | `cicd_inventory_hotfix_branches.py` |
+| 14 | 📋 Inventario | CI Detailed Inventory | `cicd_inventory_ci_detailed.py` |
+| 15 | 📋 Inventario | CD Detailed Inventory | `cicd_inventory_cd_detailed.py` |
+| 16 | 📊 Health Score | Pipeline Health Score | `cicd_inventory_health_score.py` |
+| 17 | 📊 Health Score | Prod Deploy Credenciales Git | `cicd_inventory_prod_deploy.py` |
+| 18 | 📊 Health Score | Pipeline Status | `cicd_pipeline_status.py` |
+| 19 | 🎯 Calidad | Properties Branch Diff | `azdo_repo_properties_branch_diff.py` |
+| 20 | 🎯 Calidad | Repo Branch Diff | `azdo_repo_branch_diff.py` |
+| 22 | 🔧 Update Pipelines | Pipeline Rollback | `pipeline-cd-rollback-pipeline.py` |
+| 23 | 🔧 Update Pipelines | Refresh Release | `pipeline_cd_new_re_release.py` |
+| 24 | 🔧 Update Pipelines | Pipeline Restore Release | `pipeline_cd_restore_release.py` |
+| 25 | 🚀 Releases & CD | Release Explorer | `azdo_release_explorer_rich.py` |
+| 26 | 🚀 Releases & CD | Pipeline History | `azdo_pipeline_history.py` |
+| 27 | 🔧 Update Pipelines | Pipeline CD Backup & Restore | `pipeline_cd_backup_restore.py` |
+| 40 | 📊 Health Score | Health Probe Masivo Validator | `health-probe-masive/health_probe_validator.py` |
+| 41 | 🔧 Update Pipelines | Pipeline Updater Template | `pipeline_updater/pipeline_updater.py` |
+| 42 | 🔧 Update Pipelines | Release Updater Template | `pipeline_cd_update_release/pipeline_cd_update_release.py` |
+| 43 | 🔧 Update Pipelines | Pipeline CD Clone | `pipeline_cd_clone/pipeline_cd_clone.py` |
+| 44 | 🔧 Update Pipelines | SCM Inspection Remediator | `scm_inspection_remediator.py` |
+| 45 | 🌪️ Drift | Release Manifest Drift | `azdo_release_manifest_drift.py` |
+| 46 | 🔧 Update Pipelines | Pipeline CD Template Export/Apply | `pipeline_cd_template.py` |
+| 47 | 🚀 Releases & CD | Release Deploy Check | `azdo_release_deploy_check.py` |
+| 48 | 🚀 Releases & CD | Production Pre-Install Validator | `azdo_prod_preinstall_validator.py` |
+| 49 | 🛡️ Seguridad | Permission & Access Auditor | `azdo_permission_audit.py` |
+| 50 | 🚀 Releases & CD | Release Diagnostic & Folio | `azdo_release_diagnostic.py` |
+| 51 | ✅ Validación | CD Variable Audit | `azdo_cd_variable_audit.py` |
+| 52 | 🔧 Update Pipelines | SCM Validator Remediator | `scm_validator_remediator.py` |
+| 54 | 🚀 Releases & CD | Secret.yaml Manager | `azdo_secret_yaml_manager.py` |
+| 55 | 🔒 Políticas | Branches To Delete Resolver | `azdo_branches_to_delete.py` |
+| 56 | 🚀 Releases & CD | Release Profile Generator | `azdo_release_profile_generate.py` |
+| 57 | 🚀 Releases & CD | Release Profile Check | `azdo_release_profile_check.py` |
+
+> Las secciones siguientes documentan en detalle las herramientas principales; las que no tienen sección propia cuentan con `--help` y descripción en el menú del launcher.
 
 ---
 
@@ -346,10 +401,6 @@ python azdo_pr_pipeline_analyzer.py --pat <PAT> --list-cds
 │ TOTAL                    │    139.25s │   100.0% │
 └──────────────────────────┴────────────┴──────────┘
 ```
-
----
-
-### 2 · Branch Policy Checker — `azdo_branch_policy_checker.py`
 
 ---
 
@@ -1731,7 +1782,7 @@ Tests: `scm/tests/unit/test_scm_validator_remediator.py` (32).
 
 ---
 
-### 19 · PR Abandoner — opción 53
+### 19 · PR Abandoner — opción 1c
 
 `azdo_pr_abandoner.py` abandona Pull Requests masivamente por IDs separados por coma.
 

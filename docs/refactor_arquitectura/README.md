@@ -9,7 +9,7 @@
 ## 🎯 Inicio Rápido
 
 ### Para Usuarios
-1. Leer: [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)
+1. Leer: [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md(`SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` — archivado)
 2. Guías: [GUIA_BASE_LAUNCHER.md](#guías-de-uso) | [GUIA_BUSQUEDA_INTERACTIVA.md](#guías-de-uso)
 3. Referencia: [GUIA_ESTANDARIZACION_JSON.md](#guías-de-uso)
 
@@ -220,7 +220,7 @@ Cobertura: 100%
 ## ✅ Checklist de Lectura
 
 ### Lectura Obligatoria (30 minutos)
-- [ ] [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)
+- [ ] [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md(`SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` — archivado)
 - [ ] [FASE5_COMPLETADA_RESUMEN_FINAL.md](#estado-y-progreso)
 
 ### Lectura Recomendada (1-2 horas)
@@ -243,18 +243,18 @@ Cobertura: 100%
 - [scm/export_manager.py](../../scm/export_manager.py) - Gestor de exportación
 
 ### Tests
-- [tests/test_base_launcher.py](../../tests/test_base_launcher.py) - Tests de base_launcher
-- [tests/test_search_module_advanced.py](../../tests/test_search_module_advanced.py) - Tests de búsqueda
+- [tests/test_base_launcher.py](../../scm/tests/unit/test_base_launcher_unit.py) - Tests de base_launcher
+- [tests/test_search_module_advanced.py](../../scm/tests/unit/test_search_module.py) - Tests de búsqueda
 
 ### Documentación Principal
 - [../README.md](../README.md) - Índice principal de docs
-- [../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md) - Resumen final
+- [../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md(`SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` — archivado) - Resumen final
 
 ---
 
 ## 💡 Consejos de Navegación
 
-1. **Para empezar:** Lee [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)
+1. **Para empezar:** Lee [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md(`SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` — archivado)
 2. **Para usar base_launcher:** Lee [GUIA_BASE_LAUNCHER.md](#guías-de-uso)
 3. **Para usar búsqueda:** Lee [GUIA_BUSQUEDA_INTERACTIVA.md](#guías-de-uso)
 4. **Para entender arquitectura:** Lee [RESUMEN_ARQUITECTURA_UNIFICADA.md](#planes-e-implementación)
@@ -277,4 +277,4 @@ Si necesitas ayuda:
 
 ---
 
-*Este índice facilita la navegación de 37 documentos de refactorización. Para el resumen final del proyecto, ver [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)*
+*Este índice facilita la navegación de 37 documentos de refactorización. Para el resumen final del proyecto, ver [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md(`SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` — archivado)*

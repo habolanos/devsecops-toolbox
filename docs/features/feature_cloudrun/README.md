@@ -330,15 +330,15 @@ Jueves-Viernes:  Documentación completa
 ## 🔗 Enlaces Relacionados
 
 ### Documentación Existente
-- [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)
-- [RESUMEN_ARQUITECTURA_UNIFICADA.md](../refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md)
-- [GUIA_BASE_LAUNCHER.md](../refactor_arquitectura/GUIA_BASE_LAUNCHER.md)
+- [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md(`SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` — archivado)
+- [RESUMEN_ARQUITECTURA_UNIFICADA.md](../../refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md)
+- [GUIA_BASE_LAUNCHER.md](../../refactor_arquitectura/GUIA_BASE_LAUNCHER.md)
 
 ### Código Existente
-- [scm/base_launcher.py](../../scm/base_launcher.py)
-- [scm/search_module_advanced.py](../../scm/search_module_advanced.py)
-- [scm/export_manager.py](../../scm/export_manager.py)
-- [scm/gcp/cloud-run/gcp_cloudrun_checker.py](../../scm/gcp/cloud-run/gcp_cloudrun_checker.py)
+- [scm/base_launcher.py)](../../../scm/base_launcher.py)
+- [scm/search_module_advanced.py)](../../../scm/search_module_advanced.py)
+- [scm/export_manager.py)](../../../scm/export_manager.py)
+- [scm/gcp/cloud-run/gcp_cloudrun_checker.py)](../../../scm/gcp/cloud-run/gcp_cloudrun_checker.py)
 
 ---
 

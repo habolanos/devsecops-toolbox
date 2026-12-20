@@ -167,16 +167,19 @@ En el menú principal:
 
 | # | Herramienta | Descripción |
 |---|-------------|-------------|
-| 21+ | SRE Tools | Monitoreo, IAM, Networking, Kubernetes, Database, Reports |
+| 40 | SRE Tools | Monitoreo, IAM, Networking, Kubernetes, Database, Cloud Run, Reports |
 
 **Grupos de herramientas:**
-- 📊 Monitoreo (25 herramientas: incluye GKE Node/Pod Resources Monitors)
-- 🔐 IAM & Security
-- 💾 Database
-- 🌐 Networking
-- ☸️ Kubernetes
-- 📦 Artifacts
-- 📈 Reports
+- 📊 Monitoreo (7 herramientas: incluye GKE Node/Pod Resources Monitors, Event Tracker, Pub/Sub)
+- 🔐 IAM & Security (5 herramientas)
+- 💾 Database (3 herramientas)
+- 🌐 Networking (4 herramientas)
+- ☸️ Kubernetes (7 herramientas)
+- 📦 Artifacts (1 herramienta)
+- ☁️ Cloud Run (8 herramientas)
+- 🧩 Consolidación (3 herramientas)
+- 📋 Inventario (1 herramienta)
+- 📈 Reports (1 herramienta)
 
 **🆕 Nuevas herramientas (migradas desde Comercial):**
 - **GKE Node Resources Monitor** (#24) - CPU/memoria por nodo en clusters GKE
@@ -186,18 +189,19 @@ En el menú principal:
 
 | # | Herramienta | Descripción |
 |---|-------------|-------------|
-| 21 | DevOps Tools | PRs, políticas, releases, drift, inventario, branches, pipeline management |
+| 46 | DevOps Tools | PRs, políticas, releases, drift, inventario, branches, pipeline management |
 
 **Grupos de herramientas:**
-- 📬 Pull Requests (2 herramientas)
-- 🔒 Políticas de Rama (2 herramientas)
-- 🚀 Releases & CD (4 herramientas)
-- 🌪️ Drift & Cambios (1 herramienta)
-- ✅ Validación (1 herramienta)
-- 🛡️ Seguridad (2 herramientas)
+- 📬 Pull Requests (3 herramientas)
+- 🔒 Políticas de Rama (3 herramientas)
+- 🚀 Releases & CD (10 herramientas)
+- 🌪️ Drift & Cambios (2 herramientas)
+- ✅ Validación (2 herramientas)
+- 🛡️ Seguridad (3 herramientas)
 - 📋 Inventario (7 herramientas)
-- 📊 Health Score (3 herramientas)
+- 📊 Health Score (4 herramientas)
 - 🎯 Calidad Deploy (2 herramientas)
+- 🔧 Update Pipelines (10 herramientas)
 
 **🆕 Nuevas herramientas v1.6.10:**
 - **Pipeline Rollback** (#22) - Sistema completo de rollback con 3 métodos:
@@ -205,20 +209,39 @@ En el menú principal:
   - Hybrid Rollback (revisión del backup desde Azure DevOps)
   - Manual Revision (rollback a revisión específica)
 
+### 🔷 Microsoft Azure (Azure)
+
+| # | Herramienta | Descripción |
+|---|-------------|-------------|
+| 39 | SRE Tools | AKS, App Service, Azure SQL, Cosmos DB, Networking, IAM, Inventario |
+
+**Grupos de herramientas:**
+- ☸️ AKS & Kubernetes (monitoring, node pools, workload identity, pod security)
+- 💾 Database (Azure SQL, Cosmos DB, backups)
+- 🌐 Networking (VNet, NSG, Application Gateway)
+- 🖥️ App Service (monitoring, security, cost, traffic, health)
+- 🔐 IAM & Security (service principals, roles, access)
+- 📋 Inventario & Reportes (resource inventory, compliance, dashboards)
+
+📚 **Documentación completa**: [azure/README.md](azure/README.md)
+
 ### 🟠 Amazon Web Services (AWS)
 
 | # | Herramienta | Descripción |
 |---|-------------|-------------|
-| 13 | DevSecOps Tools | IAM, RDS, VPC, EKS, ECR, EC2, Lambda, CloudWatch |
+| 54 | DevSecOps Tools | IAM, RDS, VPC, EKS, ECR, EC2, Lambda, CloudWatch, ECS, AppRunner |
 
 **Grupos de herramientas:**
-- 🔐 IAM & Security (Users, Roles, ACM)
-- 💾 Database (RDS Instance, Storage)
-- 🌐 Networking (VPC, Security Groups, Load Balancers)
-- ☸️ Kubernetes (EKS Clusters)
-- 📦 Artifacts (ECR Repositories)
-- 💻 Compute (EC2, Lambda)
-- 📊 Monitoring (CloudWatch Alarms)
+- 🔐 IAM & Security (8 herramientas: Users, Roles, ACM, Service Linked Roles)
+- 💾 Database (5 herramientas: RDS Instance, Storage, Database, Comparator)
+- 🌐 Networking (6 herramientas: VPC, Security Groups, Load Balancers, API Gateway)
+- ☸️ Kubernetes (8 herramientas: EKS Clusters, Pods, Deployments)
+- 📦 Artifacts (2 herramientas: ECR Repositories, Image Filter)
+- 💻 Compute (6 herramientas: EC2, Lambda suite)
+- 📊 Monitoring (4 herramientas: CloudWatch Alarms, Metrics, SQS/SNS)
+- 🚢 ECS (9 herramientas: suite completa)
+- 🧩 Consolidación (2 herramientas)
+- 📋 Inventario & Reports (4 herramientas)
 
 ### 📊 KPI Analyzer
 
@@ -273,7 +296,7 @@ El launcher principal muestra un menú interactivo:
 ```
 ╔══════════════════════════════════════════════════════════════════════════════╗
 ║                        🛡️  DevSecOps Toolbox  🛡️                             ║
-║                       v1.6.10 | by Harold Adrian                            ║
+║                       v1.9.x | by Harold Adrian                             ║
 ║                  DevSecOps Toolbox - Launcher Principal                     ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 
@@ -282,19 +305,22 @@ El launcher principal muestra un menú interactivo:
 ├────┬────────┬──────────────────────────┬────────────────────────────────────┤
 │ #  │ Config │ Plataforma               │ Descripción                        │
 ├────┼────────┼──────────────────────────┼────────────────────────────────────┤
-│ 1  │ ✅     │ ☁️ Google Cloud Platform  │ 22 herramientas SRE: monitoreo,   │
-│    │        │                          │ IAM, networking, K8s, inventario  │
+│ 1  │ ✅     │ ☁️ Google Cloud Platform  │ 40 herramientas SRE: monitoreo,   │
+│    │        │                          │ IAM, networking, K8s, Cloud Run   │
 ├────┼────────┼──────────────────────────┼────────────────────────────────────┤
-│ 2  │ ✅     │ 🔷 Azure DevOps           │ 22 herramientas: PRs, políticas,  │
+│ 2  │ ✅     │ 🔷 Microsoft Azure        │ 39 herramientas SRE: AKS, App     │
+│    │        │                          │ Service, SQL, networking, IAM     │
+├────┼────────┼──────────────────────────┼────────────────────────────────────┤
+│ 3  │ ✅     │ 🟠 Amazon Web Services    │ 54 herramientas: IAM, RDS, VPC,   │
+│    │        │                          │ EKS, ECR, EC2, Lambda, ECS        │
+├────┼────────┼──────────────────────────┼────────────────────────────────────┤
+│ 4  │ ✅     │ 🔷 Azure DevOps           │ 46 herramientas: PRs, políticas,  │
 │    │        │                          │ releases, pipeline management     │
 ├────┼────────┼──────────────────────────┼────────────────────────────────────┤
-│ 3  │ ✅     │ 🟠 Amazon Web Services    │ IAM, RDS, VPC, EKS, ECR, EC2,     │
-│    │        │                          │ Lambda, CloudWatch (13 tools)     │
-├────┼────────┼──────────────────────────┼────────────────────────────────────┤
-│ 4  │ ✅     │ 🐧 Terminal Scripts       │ Scripts shell agnósticos: TLS,    │
+│ 5  │ ✅     │ 🐧 Terminal Scripts       │ 11 scripts shell agnósticos: TLS, │
 │    │        │                          │ DB, K8s deployments, manifest     │
 ├────┼────────┼──────────────────────────┼────────────────────────────────────┤
-│ 5  │ ✅     │ 📊 KPI Analyzer           │ Análisis de KPIs DevSecOps con    │
+│ 6  │ ✅     │ 📊 KPI Analyzer           │ Análisis de KPIs DevSecOps con    │
 │    │        │                          │ modelo de madurez de 6 niveles    │
 ├────┼────────┼──────────────────────────┼────────────────────────────────────┤
 │ Q  │        │ 🚪 Salir                  │ Salir del launcher                │
@@ -368,24 +394,16 @@ El proyecto incluye una suite de tests completa con pytest.
 ### Estructura de Tests
 
 ```
-tests/
+scm/tests/
 ├── conftest.py              # Fixtures globales
-├── unit/                    # Tests unitarios
+├── unit/                    # Tests unitarios (~2590 tests)
 │   ├── test_main.py         # Tests del launcher principal
-│   ├── gcp/
-│   ├── azdo/
-│   └── aws/
+│   ├── test_gcp_*.py        # Tests herramientas GCP
+│   ├── test_azdo_*.py       # Tests herramientas AZDO
+│   └── test_aws_*.py        # Tests herramientas AWS
 ├── integration/             # Tests de integración
 │   └── test_cloud_apis.py   # Tests de APIs cloud con mocks
-├── mocks/                   # Mocks reutilizables
-│   ├── gcp_mock.py          # Mock para GCP
-│   ├── azdo_mock.py         # Mock para Azure DevOps
-│   └── aws_mock.py          # Mock para AWS
-└── fixtures/                # Datos de prueba
-    ├── config_samples/
-    ├── gcp_responses/
-    ├── azdo_responses/
-    └── aws_responses/
+└── mocks/                   # Mocks reutilizables
 ```
 
 ### 📝 Paso a Paso: Ejecutar Tests
@@ -401,20 +419,20 @@ pip install pytest pytest-cov pytest-mock
 
 ```bash
 # Ejecutar todos los tests (unitarios + integración)
-python -m pytest tests
+python -m pytest scm/tests
 
-# O simplemente
-pytest
+# Solo unitarios
+python -m pytest scm/tests/unit
 ```
 
 #### 3. Ejecutar tests por categoría
 
 ```bash
 # Solo tests unitarios
-pytest tests/unit -v
+pytest scm/tests/unit -v
 
 # Solo tests de integración (requiere ALLOW_INTEGRATION_TESTS=true en Linux/Mac)
-$env:ALLOW_INTEGRATION_TESTS="true"; pytest tests/integration -v
+$env:ALLOW_INTEGRATION_TESTS="true"; pytest scm/tests/integration -v
 
 # Tests específicos por plataforma cloud
 pytest -m gcp      # Tests de GCP

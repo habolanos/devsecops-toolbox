@@ -505,13 +505,13 @@ pytest kpi_analyzer/test_kpi_analyzer.py --cov=kpi_analyzer --cov-report=html
 
 ### Documentos Relacionados
 
-1. **[`docs/kpi_sources_inventory.md`](../docs/kpi_sources_inventory.md)**  
+1. **`docs/kpi_sources_inventory.md` (pendiente de creación)**  
    Inventario completo de 67 herramientas que generan salidas JSON
 
-2. **[`docs/DevSecOps_Maturity_Model.md`](../docs/DevSecOps_Maturity_Model.md)**  
+2. **`docs/DevSecOps_Maturity_Model.md` (pendiente de creación)**  
    Modelo de madurez detallado con criterios cuantitativos y roadmap
 
-3. **[`docs/KPIs_Frameworks_DevSecOps.md`](../docs/KPIs_Frameworks_DevSecOps.md)**  
+3. **`docs/KPIs_Frameworks_DevSecOps.md` (pendiente de creación)**  
    Documento maestro con definición de KPIs, frameworks y benchmarks
 
 ### Schema YAML

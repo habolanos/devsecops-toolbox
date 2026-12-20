@@ -1,8 +1,8 @@
 # 📚 Estructura de Documentación - DevSecOps Toolbox
 
-**Fecha:** 8 de Septiembre de 2026  
-**Versión:** 1.1.0  
-**Estado:** ✅ ORGANIZADO + NUEVOS PROYECTOS
+**Fecha:** 20 de Diciembre de 2026  
+**Versión:** 1.2.0  
+**Estado:** ✅ ACTUALIZADO — refleja la estructura real del directorio
 
 ---
 
@@ -11,184 +11,86 @@
 ```
 docs/
 ├── README.md                          (Índice principal - NO MOVER)
-├── ESTRUCTURA_DOCS.md                 (Este archivo)
+├── ESTRUCTURA.md                      (Este archivo)
+├── ANALISIS_PENDIENTES_IMPLEMENTACION.md
+├── RESUMEN_EJECUTIVO_PENDIENTES.md
+├── AWS_TOOLS_API_DOCUMENTATION.md
 │
-├── architecture/                      (Documentos de Arquitectura)
-│   ├── DevSecOps_Maturity_Model.md
-│   ├── KPIs_Frameworks_DevSecOps.md
-│   └── kpi_sources_inventory.md
-│
-├── planning/                          (Planes de Trabajo)
+├── planning/                          (Planes de Trabajo) — 2 docs
 │   ├── Plan_Trabajo_Pipeline_Health.md
 │   └── Plan_Trabajo_Prod_Deploy.md
 │
-├── analysis/                          (Análisis y Reportes)
+├── analysis/                          (Análisis y Reportes) — 2 docs
+│   ├── ANALISIS_REPORTE_SERVICE_ACCOUNTS_MULTI_PROYECTO.md
 │   └── VALIDACION_SYSTEM_OPTIONS.md
 │
-├── sessions/                          (Resúmenes de Sesiones)
-│   ├── RESUMEN_FINAL_SESION_INTENSIVA.md
-│   ├── RESUMEN_SESION_COMPLETA.md
-│   ├── SESION_COMPLETA_FASE2_FASE3.md
-│   └── SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md
+├── checking_nota/                     (Release Profile Check — opciones 56/57) — 5 docs
+│   ├── README.md
+│   ├── 01_ANALISIS.md
+│   ├── 02_DISENO.md
+│   ├── 03_GENERADOR_PERFILES.md
+│   ├── 04_PLAN_IMPLEMENTACION.md
+│   └── profile_api_template.yaml
 │
-├── corrections/                       (Correcciones y Fixes)
-│   └── CORRECCION_DUPLICADOS_TOOLS.md
+├── permision_azdo/                    (Permisos Azure DevOps) — 4 docs
 │
-├── features/                          (Carpeta de Features)
-│   ├── feat_repo_maker/               (🆕 Repo Creator Pro)
-│   │   ├── INDEX.md
-│   │   ├── RESUMEN_REPO_CREATOR_PRO.md
-│   │   ├── ANALISIS_REPO_CREATOR.md
-│   │   ├── ARQUITECTURA_REPO_CREATOR.md
-│   │   ├── EJEMPLOS_TEMPLATES_REPO_CREATOR.md
-│   │   └── ROADMAP_REPO_CREATOR.md
-│   │
-│   ├── feature_cloudrun/              (Feature: Cloud Run)
-│   │   ├── README.md
-│   │   ├── ARQUITECTURA_INTEGRACION.md
-│   │   ├── IMPLEMENTACION_COMPLETADA.md
-│   │   └── PLAN_INTEGRAL_CLOUDRUN.md
-│   │
-│   └── feature_loadbalancer/          (Feature: Load Balancer)
-│       ├── README.md
-│       ├── ANALISIS_CONSOLIDADO_LB_CLOUDRUN_CF.md
-│       ├── ARQUITECTURA_CONSOLIDADOR_TECNICA.md
-│       └── ... (múltiples)
-│
-├── dashboard_project/                 (Proyecto Dashboard)
+├── dashboard_project/                 (Proyecto Dashboard) — 24 docs
 │   ├── README.md
 │   ├── INICIO_AQUI.md
-│   ├── 00_REQUERIMIENTOS_FINALES.md
-│   ├── 01_EXECUTIVE_SUMMARY_ACTUALIZADO.md
-│   ├── 02_IMPLEMENTACION_TEAMS_METRICAS.md
-│   ├── 03_ANALISIS_TENDENCIAS_TIMELINE.md
-│   ├── 04_INDICADORES_FALTANTES_PR_RELEASE.md
-│   ├── 05_TOOL30_VALIDACION_UMBRALES.md
-│   ├── PLAN_IMPLEMENTACION_TOOL30.md
-│   ├── DASHBOARD_*.md (múltiples)
-│   └── ... (25 archivos)
+│   ├── 00_REQUERIMIENTOS_FINALES.md … 05_TOOL30_VALIDACION_UMBRALES.md
+│   └── DASHBOARD_*.md (múltiples)
 │
-├── feature_cloudrun/                  (Feature: Cloud Run - DEPRECATED)
+├── refactor_arquitectura/             (Refactorización de Arquitectura) — 41 docs
 │   ├── README.md
-│   ├── ARQUITECTURA_INTEGRACION.md
-│   ├── IMPLEMENTACION_COMPLETADA.md
-│   └── PLAN_INTEGRAL_CLOUDRUN.md
+│   ├── GUIA_BASE_LAUNCHER.md
+│   ├── GUIA_BUSQUEDA_INTERACTIVA.md
+│   ├── RESUMEN_ARQUITECTURA_UNIFICADA.md
+│   └── ... (fases, fixes, guías)
 │
-├── feature_loadbalancer/              (Feature: Load Balancer)
-│   ├── README.md
-│   ├── ANALISIS_CONSOLIDADO_LB_CLOUDRUN_CF.md
-│   ├── ARQUITECTURA_CONSOLIDADOR_TECNICA.md
-│   ├── IMPLEMENTACION_TOOLS_35_36_37.md
-│   ├── REPORTE_TESTING_COMPLETO.md
-│   ├── TESTING_SUMMARY.md
-│   ├── EJECUCION_TESTING_FINAL.md
-│   ├── CONFIRMACION_ACCESO_HERRAMIENTAS.md
-│   ├── CORRECCION_INFRASTRUCTURE_CONSOLIDATOR.md
-│   ├── CORRECCION_VALIDACION_GCLOUD.md
-│   └── RESUMEN_IMPLEMENTACION_FINAL.md
-│
-├── refactor_arquitectura/             (Refactorización de Arquitectura)
-│   ├── README.md
-│   ├── PLAN_REFACTORIZACION.md
-│   ├── ESTADO_REFACTORIZACION_v1.6.13.md
-│   ├── GUIA_MIGRACION_EXPORT_MANAGER.md
-│   └── ... (39 archivos)
-│
-└── Archivos de Datos
-    ├── Pipelines CD.csv
-    ├── Pipelines CI.csv
-    └── RESUMEN_VISUAL_ESTADO.txt
+└── features/                          (Carpetas por feature)
+    ├── feat_repo_maker/               (Repo Creator Pro — pendiente) — 6 docs
+    ├── feat_monitoreo_pubsub/         (Pub/Sub Monitor) — 7 docs
+    ├── feat_patterns_apps/            (Patrones de apps) — 6 docs
+    ├── feat_diagnostic_release/       (Release Diagnostic — opción 50) — 4 docs
+    ├── feature_cloudrun/              (Cloud Run) — 4 docs
+    ├── feature_loadbalancer/          (Load Balancer) — 15 docs
+    ├── feature_deployments_off/       (Deployments Off) — 4 docs
+    ├── feature_gcp_log_eventos_servicio/ (Event Tracker GCP) — 7 docs
+    ├── feature_health_probe_masive/   (Health Probe Masivo) — 6 docs
+    ├── feature_kpi_indicator/         (KPI Indicator) — 4 docs
+    ├── feature_actualizacion_pipeline_cd_with_template/ — 13 docs
+    └── rearchitect_like_k9s/          (Re-arquitectura estilo K9s) — 5 docs
 ```
 
 ---
 
 ## 📖 Descripción de Carpetas
 
-### 🏗️ `architecture/`
-Documentos sobre arquitectura, modelos de madurez y frameworks de KPIs.
-
-**Contenido:**
-- DevSecOps Maturity Model
-- KPIs y Frameworks
-- Inventario de fuentes de KPI
-
-**Usar cuando:** Necesites entender la arquitectura general o modelos de madurez.
-
 ### 📋 `planning/`
 Planes de trabajo y roadmaps para diferentes iniciativas.
 
-**Contenido:**
-- Plan de Pipeline Health
-- Plan de Prod Deploy
-
-**Usar cuando:** Necesites revisar planes de trabajo o roadmaps.
-
 ### 📊 `analysis/`
-Análisis, reportes y validaciones.
+Análisis, reportes y validaciones puntuales.
 
-**Contenido:**
-- Validación de System Options
+### ✅ `checking_nota/`
+Diseño e implementación de las opciones 56 (Release Profile Generator) y 57
+(Release Profile Check) de AZDO, más `profile_api_template.yaml` de referencia.
 
-**Usar cuando:** Necesites revisar análisis o validaciones específicas.
-
-### 📝 `sessions/`
-Resúmenes de sesiones de trabajo completadas.
-
-**Contenido:**
-- Resúmenes de sesiones intensivas
-- Resúmenes de fases completadas
-
-**Usar cuando:** Necesites revisar el historial de trabajo realizado.
-
-### 🔧 `corrections/`
-Documentos sobre correcciones y fixes aplicados.
-
-**Contenido:**
-- Correcciones de duplicados en tools
-
-**Usar cuando:** Necesites revisar correcciones aplicadas.
+### 🔐 `permision_azdo/`
+Análisis y diseño del auditor de permisos Azure DevOps (opción 49).
 
 ### 📊 `dashboard_project/`
-Documentación completa del proyecto Dashboard.
-
-**Contenido:**
-- 25 archivos de análisis, implementación y validación
-- Guías de inicio rápido
-- Especificaciones de requerimientos
-
-**Usar cuando:** Trabajes con el Dashboard o necesites entender su implementación.
-
-### 🚀 `feature_cloudrun/`
-Documentación de la feature Cloud Run.
-
-**Contenido:**
-- Arquitectura de integración
-- Plan integral
-- Implementación completada
-
-**Usar cuando:** Trabajes con Cloud Run o necesites entender su integración.
-
-### 🔗 `feature_loadbalancer/`
-Documentación de la feature Load Balancer y consolidación.
-
-**Contenido:**
-- Análisis consolidado
-- Arquitectura técnica
-- Implementación de Tools 35, 36, 37
-- Reportes de testing
-- Correcciones aplicadas
-
-**Usar cuando:** Trabajes con Load Balancers o Tools 35, 36, 37.
+Documentación completa del proyecto Dashboard (consolidador + generador HTML
+en `scm/dashboard/`).
 
 ### 🔨 `refactor_arquitectura/`
-Documentación del proyecto de refactorización de arquitectura.
+Documentación del proyecto de refactorización de arquitectura (base_launcher,
+búsqueda interactiva, estandarización JSON/ExportManager).
 
-**Contenido:**
-- 39 archivos de análisis y implementación
-- Guías de migración
-- Estados de refactorización
-
-**Usar cuando:** Trabajes con refactorización o necesites entender cambios arquitectónicos.
+### 🚀 `features/`
+Una carpeta por feature: análisis, diseño, plan e implementación. Varios ya están
+implementados (Cloud Run, Pub/Sub, Diagnostic Release, Health Probe, Deployments
+Off); `feat_repo_maker` sigue documentado pero pendiente.
 
 ---
 
@@ -196,47 +98,38 @@ Documentación del proyecto de refactorización de arquitectura.
 
 ### Por Proyecto
 1. **Dashboard** → `dashboard_project/`
-2. **Cloud Run** → `feature_cloudrun/`
-3. **Load Balancer** → `feature_loadbalancer/`
+2. **Release Profile Check (56/57)** → `checking_nota/`
+3. **Permisos AZDO (49)** → `permision_azdo/`
 4. **Refactorización** → `refactor_arquitectura/`
+5. **Features individuales** → `features/<feature>/`
 
 ### Por Tipo de Documento
-1. **Arquitectura** → `architecture/`
-2. **Planes** → `planning/`
-3. **Análisis** → `analysis/`
-4. **Historial** → `sessions/`
-5. **Fixes** → `corrections/`
-
-### Por Tarea
-1. **Entender la arquitectura** → `architecture/` + `feature_*/README.md`
-2. **Revisar planes** → `planning/`
-3. **Ver historial** → `sessions/`
-4. **Implementar feature** → `feature_*/IMPLEMENTACION_*.md`
-5. **Revisar correcciones** → `corrections/` + `feature_*/CORRECCION_*.md`
+1. **Planes** → `planning/`
+2. **Análisis** → `analysis/` y `features/<f>/ANALISIS_*.md`
+3. **Implementación** → `features/<f>/IMPLEMENTACION_*.md`
 
 ---
 
 ## 📊 Estadísticas
 
-| Carpeta | Archivos | Descripción |
-|---------|----------|-------------|
-| architecture | 3 | Documentos de arquitectura |
+| Carpeta | Archivos .md | Descripción |
+|---------|--------------|-------------|
 | planning | 2 | Planes de trabajo |
-| analysis | 1 | Análisis y reportes |
-| sessions | 4 | Resúmenes de sesiones |
-| corrections | 1 | Correcciones y fixes |
-| dashboard_project | 25 | Proyecto Dashboard |
-| feature_cloudrun | 4 | Feature Cloud Run |
-| feature_loadbalancer | 11 | Feature Load Balancer |
-| refactor_arquitectura | 39 | Refactorización |
-| **Total** | **90** | **Documentos organizados** |
+| analysis | 2 | Análisis y reportes |
+| checking_nota | 5 | Release Profile Check/Generator |
+| permision_azdo | 4 | Permisos AZDO |
+| dashboard_project | 24 | Proyecto Dashboard |
+| refactor_arquitectura | 41 | Refactorización |
+| features/ (12 carpetas) | 81 | Features por iniciativa |
+| raíz de docs/ | 5 | Índices y resúmenes |
+| **Total** | **164** | Documentos en `docs/` |
 
 ---
 
 ## 🔄 Mantenimiento
 
 ### Agregar Nuevo Documento
-1. Determinar categoría (architecture, planning, analysis, sessions, corrections)
+1. Determinar carpeta temática (o crear `features/<nuevo>/`)
 2. Crear en carpeta correspondiente
 3. Actualizar este archivo si es necesario
 
@@ -254,23 +147,6 @@ Documentación del proyecto de refactorización de arquitectura.
 
 ## 📝 Notas Importantes
 
-- ✅ `README.md` permanece en la raíz (NO MOVER)
+- ✅ `README.md` permanece en la raíz de `docs/` (NO MOVER)
 - ✅ Cada carpeta temática puede tener su propio `README.md`
-- ✅ Los archivos `.csv` y `.txt` permanecen en la raíz
-- ✅ Las carpetas de proyectos (`dashboard_project/`, `feature_*/`) mantienen su estructura
 - ✅ Usar `git mv` para mover archivos y mantener historial
-
----
-
-## 🎯 Conclusión
-
-La documentación está ahora organizada de forma clara y temática, facilitando la navegación y búsqueda de información.
-
-**Estado:** ✅ ORGANIZADO
-
----
-
-**Fecha:** 7 de Julio de 2026  
-**Versión:** 1.0.0  
-**Estado:** ✅ COMPLETADO
-

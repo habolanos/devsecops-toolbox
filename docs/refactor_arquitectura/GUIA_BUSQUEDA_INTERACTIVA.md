@@ -494,8 +494,8 @@ suggestions = history.get_suggestions(user_query[:3])
 ## 🔗 Enlaces Relacionados
 
 - [FASE5_BUSQUEDA_INTERACTIVA_PLAN.md](FASE5_BUSQUEDA_INTERACTIVA_PLAN.md)
-- [scm/search_module_advanced.py](../scm/search_module_advanced.py)
-- [tests/test_search_module_advanced.py](../tests/test_search_module_advanced.py)
+- [scm/search_module_advanced.py](../../scm/search_module_advanced.py)
+- [tests/test_search_module_advanced.py](../../scm/tests/unit/test_search_module.py)
 
 ---
 

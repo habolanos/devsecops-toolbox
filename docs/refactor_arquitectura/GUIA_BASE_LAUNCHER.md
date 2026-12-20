@@ -673,8 +673,8 @@ TOOLS = {
 ## 🔗 Enlaces Relacionados
 
 - [FASE3_COMPLETADA_RESUMEN_FINAL.md](FASE3_COMPLETADA_RESUMEN_FINAL.md)
-- [tests/test_base_launcher.py](../tests/test_base_launcher.py)
-- [scm/base_launcher.py](../scm/base_launcher.py)
+- [tests/test_base_launcher.py](../../scm/tests/unit/test_base_launcher_unit.py)
+- [scm/base_launcher.py](../../scm/base_launcher.py)
 
 ---
 

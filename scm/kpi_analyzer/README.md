@@ -271,9 +271,9 @@ pytest scm/kpi_analyzer/test_kpi_analyzer.py -v
 
 ## 📚 Documentación Completa
 
-- **Inventario de Fuentes**: [`docs/kpi_sources_inventory.md`](../../docs/kpi_sources_inventory.md)
-- **Modelo de Madurez**: [`docs/DevSecOps_Maturity_Model.md`](../../docs/DevSecOps_Maturity_Model.md)
-- **Frameworks y KPIs**: [`docs/KPIs_Frameworks_DevSecOps.md`](../../docs/KPIs_Frameworks_DevSecOps.md)
+- **Inventario de Fuentes**: `docs/kpi_sources_inventory.md` (pendiente de creación)
+- **Modelo de Madurez**: `docs/DevSecOps_Maturity_Model.md` (pendiente de creación)
+- **Frameworks y KPIs**: `docs/KPIs_Frameworks_DevSecOps.md` (pendiente de creación)
 
 ---
 

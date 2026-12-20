@@ -218,7 +218,7 @@ python gcp_sql_comparator.py -p1 <PROJECT_1> -p2 <PROJECT_2> --output json
 
 Herramienta para validar la conectividad desde un Pod de GKE hasta una instancia de Cloud SQL, verificando todos los elementos de la cadena de conectividad.
 
-> 📖 **Documentación completa**: Ver [CONNECTIVITY-CHECKER.md](CONNECTIVITY-CHECKER.md)
+> 📖 **Documentación completa**: Ver [connectivity/README.md](../connectivity/README.md)
 
 ### Uso Rápido
 

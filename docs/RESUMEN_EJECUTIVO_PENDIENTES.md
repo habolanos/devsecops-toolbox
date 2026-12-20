@@ -6,6 +6,14 @@
 
 ---
 
+> ## 🔄 ACTUALIZACIÓN — 20 de Diciembre de 2026 (v1.9.134)
+>
+> Documento de Septiembre 2026 — **el panorama cambió**: Dashboard Matutino
+> (`scm/dashboard/`), suite Cloud Run (`gcp_cloudrun_*`, opciones 28-35) y
+> Pub/Sub Monitor (`scm/gcp/pubsub_monitor/`, opción 43) ya están **implementados**.
+> Único proyecto aún pendiente: **Repo Creator Pro** (requiere renumerar los
+> ids 43-47 propuestos, hoy ocupados por otras herramientas).
+
 ## 📊 PANORAMA GENERAL
 
 Se han identificado **90+ documentos** de especificación completa para **5 proyectos principales** con **0% de implementación**.

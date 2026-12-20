@@ -1,8 +1,8 @@
 # 📚 Documentación DevSecOps Toolbox
 
-**Versión:** v1.7.0  
-**Fecha:** 8 de Septiembre de 2026  
-**Estado:** ✅ PROYECTO COMPLETADO + 🆕 NUEVOS PROYECTOS DOCUMENTADOS
+**Versión:** v1.9.134  
+**Fecha:** 20 de Diciembre de 2026  
+**Estado:** ✅ ACTUALIZADO
 
 ---
 
@@ -10,7 +10,7 @@
 
 ### 📖 Leer Primero
 1. **[ESTRUCTURA.md](ESTRUCTURA.md)** - 📂 Guía de estructura y navegación de documentación
-2. **[SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)** - Resumen ejecutivo del proyecto completo
+2. **`SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` (documento archivado)** - Resumen ejecutivo del proyecto completo
 
 ### 🆕 Nuevos Proyectos (Septiembre 2026)
 - **[features/feat_repo_maker/INDEX.md](features/feat_repo_maker/INDEX.md)** - 📦 Repo Creator Pro (Crear repositorios con templates YAML)
@@ -25,7 +25,7 @@
 - **[refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md](refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md)** - Arquitectura del proyecto
 
 ### 📊 Análisis Completo
-- **[ANALISIS_DOCUMENTACION_REFACTOR.md](ANALISIS_DOCUMENTACION_REFACTOR.md)** - Análisis de documentación disponible
+- **`ANALISIS_DOCUMENTACION_REFACTOR.md` (documento archivado)** - Análisis de documentación disponible
 
 ---
 
@@ -55,14 +55,14 @@
 ```
 📁 refactor_arquitectura/
    ├─ README.md (Índice de refactorización)
-   ├─ 37 documentos de refactorización
+   ├─ 41 documentos de refactorización
    ├─ Guías de uso
    ├─ Análisis técnicos
    ├─ Planes de implementación
    └─ Fixes y troubleshooting
 
 📁 dashboard_project/
-   ├─ 25 documentos del proyecto Dashboard
+   ├─ 24 documentos del proyecto Dashboard
    ├─ Especificaciones
    ├─ Análisis de indicadores
    └─ Planes de implementación
@@ -126,12 +126,14 @@
 ## 📈 Estadísticas
 
 ```
-DOCUMENTACIÓN TOTAL: 73 documentos
+DOCUMENTACIÓN TOTAL: 164 documentos en docs/
 
 Distribución:
-├─ refactor_arquitectura/:     37 documentos
-├─ dashboard_project/:         25 documentos
-└─ docs principal:             11 documentos
+├─ refactor_arquitectura/:     41 documentos
+├─ dashboard_project/:         24 documentos
+├─ features/ (12 carpetas):    81 documentos
+├─ checking_nota + permision + planning + analysis: 13 documentos
+└─ docs principal:             5 documentos
 
 Líneas de Documentación: 3,000+
 Ejemplos de Código: 40+
@@ -148,13 +150,13 @@ Cobertura: 100%
 - **[scm/export_manager.py](../scm/export_manager.py)** - Gestor de exportación
 
 ### Tests
-- **[tests/test_base_launcher.py](../tests/test_base_launcher.py)** - Tests de base_launcher (27 tests)
-- **[tests/test_search_module_advanced.py](../tests/test_search_module_advanced.py)** - Tests de búsqueda (41 tests)
+- **[tests/test_base_launcher_unit.py](../scm/tests/unit/test_base_launcher_unit.py)** - Tests de base_launcher (27 tests)
+- **[tests/test_search_module.py](../scm/tests/unit/test_search_module.py)** - Tests de búsqueda (41 tests)
 
 ### Herramientas
-- **[scm/azdo/tools.py](../scm/azdo/tools.py)** - Azure DevOps (30 herramientas)
-- **[scm/aws/tools.py](../scm/aws/tools.py)** - AWS (21 herramientas)
-- **[scm/gcp/tools.py](../scm/gcp/tools.py)** - GCP (26 herramientas)
+- **[scm/azdo/tools.py](../scm/azdo/tools.py)** - Azure DevOps (46 herramientas)
+- **[scm/aws/tools.py](../scm/aws/tools.py)** - AWS (54 herramientas)
+- **[scm/gcp/tools.py](../scm/gcp/tools.py)** - GCP (40 herramientas)
 - **[scm/kpi_analyzer/tools.py](../scm/kpi_analyzer/tools.py)** - KPI Analyzer (12 herramientas)
 
 ---
@@ -174,7 +176,7 @@ Para documentación del proyecto Dashboard:
 ## ✅ Checklist de Lectura
 
 ### Lectura Obligatoria (30 minutos)
-- [ ] [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)
+- [ ] `SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` (documento archivado)
 
 ### Lectura Recomendada (1-2 horas)
 - [ ] [refactor_arquitectura/GUIA_BASE_LAUNCHER.md](refactor_arquitectura/GUIA_BASE_LAUNCHER.md)
@@ -182,7 +184,7 @@ Para documentación del proyecto Dashboard:
 - [ ] [refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md](refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md)
 
 ### Lectura Opcional (2-3 horas)
-- [ ] [ANALISIS_DOCUMENTACION_REFACTOR.md](ANALISIS_DOCUMENTACION_REFACTOR.md)
+- [ ] `ANALISIS_DOCUMENTACION_REFACTOR.md` (documento archivado)
 - [ ] [refactor_arquitectura/ANALISIS_PATRONES_ARQUITECTURA.md](refactor_arquitectura/ANALISIS_PATRONES_ARQUITECTURA.md)
 - [ ] [refactor_arquitectura/PLAN_IMPLEMENTACION_ESTANDARIZACION.md](refactor_arquitectura/PLAN_IMPLEMENTACION_ESTANDARIZACION.md)
 
@@ -191,8 +193,8 @@ Para documentación del proyecto Dashboard:
 ## 🎯 Guía Rápida por Rol
 
 ### 👨‍💼 Gestor de Proyecto
-1. Lee: [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)
-2. Revisa: [ANALISIS_DOCUMENTACION_REFACTOR.md](ANALISIS_DOCUMENTACION_REFACTOR.md)
+1. Lee: `SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` (documento archivado)
+2. Revisa: `ANALISIS_DOCUMENTACION_REFACTOR.md` (documento archivado)
 3. Consulta: [refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md](refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md)
 
 ### 👨‍💻 Desarrollador
@@ -206,7 +208,7 @@ Para documentación del proyecto Dashboard:
 3. Revisa: [refactor_arquitectura/README.md](refactor_arquitectura/README.md)
 
 ### 📊 Analista
-1. Lee: [ANALISIS_DOCUMENTACION_REFACTOR.md](ANALISIS_DOCUMENTACION_REFACTOR.md)
+1. Lee: `ANALISIS_DOCUMENTACION_REFACTOR.md` (documento archivado)
 2. Revisa: [refactor_arquitectura/ANALISIS_PATRONES_ARQUITECTURA.md](refactor_arquitectura/ANALISIS_PATRONES_ARQUITECTURA.md)
 3. Consulta: [refactor_arquitectura/ANALISIS_DUPLICADOS_Y_ALCANCES.md](refactor_arquitectura/ANALISIS_DUPLICADOS_Y_ALCANCES.md)
 
@@ -244,14 +246,14 @@ ESTADO: ✅ PROYECTO COMPLETADO Y LISTO PARA PRODUCCIÓN
 
 ## 💡 Consejos de Navegación
 
-1. **Empieza aquí:** [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)
+1. **Empieza aquí:** `SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` (documento archivado)
 2. **Documentación detallada:** [refactor_arquitectura/README.md](refactor_arquitectura/README.md)
 3. **Código fuente:** [../scm/](../scm/)
-4. **Tests:** [../tests/](../tests/)
+4. **Tests:** [../scm/tests/](../scm/tests/)
 
 ---
 
-**Última Actualización:** 2 de Julio de 2026  
+**Última Actualización:** 20 de Diciembre de 2026  
 **Autor:** Harold Adrian Bolanos Rodriguez  
 **Estado:** ✅ COMPLETO Y ACTUALIZADO
 

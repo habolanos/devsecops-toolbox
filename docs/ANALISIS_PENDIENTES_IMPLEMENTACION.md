@@ -6,6 +6,20 @@
 
 ---
 
+> ## 🔄 ACTUALIZACIÓN — 20 de Diciembre de 2026 (v1.9.134)
+>
+> Este documento fue escrito en Septiembre 2026. Estado real a la fecha:
+>
+> | Proyecto | Estado Sep-2026 | Estado Dic-2026 |
+> |----------|-----------------|-----------------|
+> | **Repo Creator Pro** | ⏳ Pendiente | ⏳ **Sigue pendiente** (los ids 43-47 que proponía hoy están ocupados por pipeline_cd_clone, scm_inspection_remediator, manifest_drift, pipeline_cd_template y release_deploy_check — requiere renumeración) |
+> | **Dashboard Matutino** | ⏳ Pendiente | ✅ **Implementado** — `scm/dashboard/` (consolidator, generator, scheduler, run_dashboard) |
+> | **Features Cloud Run** | ⏳ Pendiente | ✅ **Implementado** — suite `gcp_cloudrun_*` (opciones 28-35 de `scm/gcp/tools.py`) |
+> | **Pub/Sub Monitor** | ⏳ Pendiente | ✅ **Implementado** — `scm/gcp/pubsub_monitor/` (opción 43) |
+> | **Planes de Trabajo** | ⏳ Pendiente | ✅ Implementados — `cicd_inventory_health_score.py` (opción 16) y `cicd_inventory_prod_deploy.py` (opción 17) |
+
+---
+
 ## 🎯 RESUMEN EJECUTIVO
 
 Se han identificado **4 proyectos principales** con documentación completa pero **implementación parcial o pendiente**:

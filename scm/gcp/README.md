@@ -59,9 +59,26 @@ python tools.py
 | 18 | Kubernetes | Cloud Run Checker | Analiza servicios Cloud Run, revisiones, Jobs, IAM y networking |
 | 19 | Kubernetes | **Deployment Validator** | **Valida ConfigMaps, Secrets y conectividad de un Deployment (TCP + `--db-probe` nivel 2, `--validate`)** |
 | 20 | Artifacts | Artifact Registry Tag Filter | Filtra y exporta imágenes de Artifact Registry a Excel |
-| 22 | Inventory | Inventario GKE + Cloud SQL | Genera inventario consolidado de recursos GCP (CSV + Excel con gráficos radar) |
 | 21 | Reports | Visualizar Reportes JSON | Genera dashboard HTML con gráficos desde reportes JSON |
+| 22 | Inventory | Inventario GKE + Cloud SQL | Genera inventario consolidado de recursos GCP (CSV + Excel con gráficos radar) |
+| 24 | Monitoreo | GKE Node Resources Monitor | CPU/memoria por nodo en clusters GKE (reporte HTML) |
+| 25 | Monitoreo | GKE Pod Resources Monitor | CPU/memoria por pod en clusters GKE con selección interactiva |
 | 26 | Monitoreo | Shift-Left Multi-Env Dashboard | Dashboard consolidado DEV/QA/STG por sistema (pods, eventos, errores Cloud Logging, eficiencia vs requests, catálogo de observabilidad) |
+| 28 | Cloud Run | Cloud Run Health Analyzer | Análisis profundo de salud y rendimiento de servicios Cloud Run |
+| 29 | Cloud Run | Cloud Run Security Auditor | Auditoría completa de seguridad en Cloud Run |
+| 30 | Cloud Run | Cloud Run Cost Analyzer | Análisis de costos y optimización de recursos |
+| 31 | Cloud Run | Cloud Run Deployment Validator | Validación de configuración pre-deploy |
+| 32 | Cloud Run | Cloud Run Traffic Analyzer | Análisis de tráfico y distribución entre servicios |
+| 33 | Cloud Run | Cloud Run Dependency Mapper | Mapeo de dependencias y conectividad |
+| 34 | Cloud Run | Cloud Run Executive Dashboard | Dashboard ejecutivo consolidado de Cloud Run |
+| 35 | Cloud Run | Cloud Run VPC IP Diagnostic | Diagnóstico de saturación de IPs en VPC Connectors y rangos CIDR por ambiente |
+| 36 | Consolidation | Cloud Functions Analyzer | Análisis profundo de Cloud Functions (seguridad, costos, triggers, performance) |
+| 37 | Consolidation | Infrastructure Consolidator | Consolida Load Balancers, Cloud Run y Cloud Functions con relaciones |
+| 38 | Consolidation | Unified Infrastructure Dashboard | Dashboard ejecutivo unificado con alertas y recomendaciones |
+| 40 | IAM & Security | Service Accounts Multi-Project Reporter | Reporte de service accounts multi-proyecto: roles, permisos, temporalidad |
+| 41 | Monitoreo | Event Tracker - Rastreo de Eventos | Rastreo de eventos e interrupciones en Cloud Run y Kubernetes (Cloud Logging) |
+| 42 | Kubernetes | Deployments Off Analyzer | Deployments no running en GKE con diagnóstico de causa raíz |
+| 43 | Monitoreo | Pub/Sub Monitor Multi-Proyecto | Monitoreo Pub/Sub multi-proyecto con alertas preventivas (25+ reglas) |
 | A | Sistema | Ejecutar Todos (Checkers) | Corre automáticamente los checkers soportados |
 | Q | Sistema | Salir | Cierra el menú (atajo Q/q) |
 

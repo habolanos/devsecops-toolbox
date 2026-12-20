@@ -617,14 +617,14 @@ Jueves-Viernes:  Documentación completa
 ## 🔗 Referencias
 
 ### Documentación Existente
-- [base_launcher.py](../../scm/base_launcher.py)
-- [search_module_advanced.py](../../scm/search_module_advanced.py)
-- [export_manager.py](../../scm/export_manager.py)
-- [gcp_cloudrun_checker.py](../../scm/gcp/cloud-run/gcp_cloudrun_checker.py)
+- [base_launcher.py)](../../../scm/base_launcher.py)
+- [search_module_advanced.py)](../../../scm/search_module_advanced.py)
+- [export_manager.py)](../../../scm/export_manager.py)
+- [gcp_cloudrun_checker.py)](../../../scm/gcp/cloud-run/gcp_cloudrun_checker.py)
 
 ### Arquitectura Actual
-- [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md](../SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md)
-- [RESUMEN_ARQUITECTURA_UNIFICADA.md](../refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md)
+- [SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md(`SESION_FINAL_COMPLETA_FASE2_FASE3_FASE4.md` — archivado)
+- [RESUMEN_ARQUITECTURA_UNIFICADA.md](../../refactor_arquitectura/RESUMEN_ARQUITECTURA_UNIFICADA.md)
 
 ---
 
