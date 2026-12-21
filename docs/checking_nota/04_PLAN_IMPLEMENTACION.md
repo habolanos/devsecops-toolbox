@@ -9,7 +9,7 @@
 
 ---
 
-## Fase 1 — Opción 56 (generador) ✅ primero
+## Fase 1 — Opción 56 (generador) ✅ implementado (v1.9.131)
 
 ### Archivos
 
@@ -118,6 +118,23 @@ python azdo_release_profile_generate.py --interactive   # pide release-id
 - Perfil semilla `scm/azdo/profiles/springboot-generic-gcp.yaml` + ejemplo
   de gate CI en `scm/azdo/README.md` §23.
 - profile_check v1.0.1. Tests: 55.
+
+## Actualización v1.0.2 (v1.9.136) — cierre de gaps del catálogo
+
+- Operadores `contains`, `not_contains`, `gt`, `lt` (diseño §3) ahora
+  implementados: helper `_eval_scalar` compartido por `release_variable`/
+  `definition_variable`/`validator_log`/`properties_repo`/`pr`; en
+  `stage_tasks` `contains` = alguna task cuyo `field` contiene `value`
+  (lista o string) y `gt`/`lt` = alguna task con `field` numérico > / <
+  `value`.
+- `--target {release|definition|both}` + `--definition-id` para
+  `--fix-template`: además del yaml de release (opción 42) puede emitir el
+  de definición (opción 41, `pipe_cd_inspection_fix_<defId>.yaml` via
+  `generate_template` del remediator).
+- Perfil semilla `scm/azdo/profiles/springboot-java21-oms-gcp.yaml`
+  (extends del genérico + 14 checks OMS + match OMS/GKE).
+- `redeploy_stage` sigue como instrucción en reporte (decisión: no
+  re-disparar stages desde una tool de validación — queda manual).
 
 ## Verificación
 

@@ -183,10 +183,10 @@ evaluación:
 | `is_secret_all` | `isSecret=true` en todas las ocurrencias que matchean `name_regex` |
 | `none_true` | ninguna variable con `flag` en true |
 | `regex_match` | valor ~ `value` (patrón) |
-| `contains` / `not_contains` | substring/sublista |
+| `contains` / `not_contains` | substring/sublista (en `stage_tasks`: alguna task cuyo `field` contiene `value`) |
 | `one_of` | valor ∈ `values[]` |
 | `same_across_stages` | mismo valor en todos los stages de `args.stages` |
-| `gt` / `lt` / `max` | numérico (`max` = ningún elemento supera `value`) |
+| `gt` / `lt` / `max` | numérico (`gt`/`lt` = comparación del campo; en `stage_tasks`: existe task con `field` > / < `value`; `max` = ningún elemento supera `value`) |
 | `all_present` | todos los `args.fields`/`required` presentes |
 | `exists_any` | al menos uno de `args.names` existe (Validator\|Validador) |
 | `present_in_all` | `args.task_name`/`name` existe en TODOS los stages |

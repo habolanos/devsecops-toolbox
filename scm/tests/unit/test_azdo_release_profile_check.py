@@ -624,3 +624,79 @@ class TestInputs:
         ev = evaluate(ctx, p)
         rules = fix_rules(ev["results"], ctx)
         assert rules[0]["value"] == "65385"
+
+
+# ---------------------------------------------------------------------------
+# Operadores escalares genéricos: contains / not_contains / gt / lt
+# ---------------------------------------------------------------------------
+
+class TestScalarOperators:
+    def test_contains_pass(self, ctx):
+        r = run_check(ctx, _check(
+            "release_variable", {"name": "cluster_name"},
+            {"operator": "contains", "value": "gke"}))
+        assert r["status"] == "pass"
+
+    def test_contains_fail(self, ctx):
+        r = run_check(ctx, _check(
+            "release_variable", {"name": "cluster_name"},
+            {"operator": "contains", "value": "eks"}))
+        assert r["status"] == "fail"
+
+    def test_not_contains(self, ctx):
+        r = run_check(ctx, _check(
+            "release_variable", {"name": "cluster_name"},
+            {"operator": "not_contains", "value": "eks"}))
+        assert r["status"] == "pass"
+
+    def test_gt_lt_numeric(self, ctx):
+        ctx["diag"]["deploy_attempts"] = 3
+        r = run_check(ctx, _check(
+            "validator_log", {"field": "deploy_attempts"},
+            {"operator": "gt", "value": 1}))
+        assert r["status"] == "pass"
+        r2 = run_check(ctx, _check(
+            "validator_log", {"field": "deploy_attempts"},
+            {"operator": "lt", "value": 5}))
+        assert r2["status"] == "pass"
+        r3 = run_check(ctx, _check(
+            "validator_log", {"field": "deploy_attempts"},
+            {"operator": "lt", "value": 2}))
+        assert r3["status"] == "fail"
+
+    def test_gt_non_numeric_skip(self, ctx):
+        r = run_check(ctx, _check(
+            "release_variable", {"name": "cluster_name"},
+            {"operator": "gt", "value": 5}))
+        assert r["status"] == "skip"
+
+    def test_validator_contains_list(self, ctx):
+        ctx["diag"]["excepto"] = ["kubectl", "prod"]
+        r = run_check(ctx, _check(
+            "validator_log", {"field": "excepto"},
+            {"operator": "contains", "value": "kubectl"}))
+        assert r["status"] == "pass"
+
+    def test_stage_tasks_contains(self, ctx):
+        r = run_check(ctx, _check(
+            "stage_tasks",
+            {"stages": "all", "field": "external_commands"},
+            {"operator": "contains", "value": "curl"}))
+        assert r["status"] == "pass"            # QA/deploy tiene curl
+        r2 = run_check(ctx, _check(
+            "stage_tasks",
+            {"stages": "all", "field": "external_commands"},
+            {"operator": "not_contains", "value": "wget"}))
+        assert r2["status"] == "pass"
+
+    def test_stage_tasks_gt(self, ctx):
+        r = run_check(ctx, _check(
+            "stage_tasks",
+            {"stages": "functional", "field": "inline_script_chars"},
+            {"operator": "gt", "value": 10}))
+        assert r["status"] == "pass"            # hay scripts > 10 chars
+        r2 = run_check(ctx, _check(
+            "stage_tasks",
+            {"stages": "functional", "field": "inline_script_chars"},
+            {"operator": "gt", "value": 99999}))
+        assert r2["status"] == "fail"

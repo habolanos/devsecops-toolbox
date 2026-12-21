@@ -1,0 +1,221 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# PROFILE — API REST Spring Boot · Java 21 · OMS · GKE
+#
+# Hereda de springboot-generic-gcp (extends) y añade los rasgos propios de
+# los pipelines di-com-*-springboot-java-21-OMS-GCP-CD: variables OMS
+# (nameSpace, nameSpaceGateway, secrets GKE/KSA), properties evaluable,
+# paridad install↔rollback y folio Service Desk.
+#
+# Referencia completa del esquema:
+#   docs/checking_nota/profile_api_template.yaml  +  02_DISENO.md
+# ═══════════════════════════════════════════════════════════════════════════
+
+profile:
+  id: springboot-java21-oms-gcp
+  title: "API REST — Spring Boot · Java 21 · OMS · GKE"
+  version: "1.0.0"
+  schema_version: "1"
+  extends: springboot-generic-gcp          # id de perfil de este mismo dir
+  description: >
+    Perfil para pipelines di-com-*-springboot-java-21-OMS-GCP-CD.
+    Hereda los checks genéricos Spring Boot/GKE y exige las variables
+    del frente OMS y la paridad install↔rollback.
+  owner: "SCM-Teams"
+
+inputs:
+  validator_stage: "Validator"              # ajustar si el equipo usa "Validador"
+  props_branch: master                      # override del input heredado
+
+# ── match: las reglas del base se fusionan; estas suben el score OMS ──
+match:
+  - pipeline_name_regex: "(?i)springboot-java-21.*OMS.*GCP"
+    weight: 5
+    reason: "runtime java-21 + equipo OMS + cloud GCP"
+  - variable_present: "gkeSecretManager"
+    weight: 2
+  - variable_present: "ksaSecretManager"
+    weight: 2
+  - variable_present: "artifact.nameSpaceGateway"
+    weight: 2
+  - artifact_kind: properties_git
+    weight: 3
+
+require_stages:
+  any_of: [["Validator", "Validador"]]
+  functional_min: 2
+
+checks:
+
+  # ════ Variables env propias del frente OMS ════
+
+  - id: OMS-ENV-001
+    title: "artifact.nameSpace en todos los stages funcionales"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: artifact.nameSpace, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable
+      source_stage: Develop
+      hint: "Replicar el namespace a los stages que lo omiten"
+
+  - id: OMS-ENV-002
+    title: "artifact.nameSpaceGateway en todos los stages funcionales"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: artifact.nameSpaceGateway, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable
+      source_stage: Develop
+
+  - id: OMS-ENV-003
+    title: "pathBase + portExternal + timeoutLiveness completos"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args:
+      names: [artifact.pathBase, artifact.portExternal,
+              artifact.timeoutLiveness]
+      stages: functional
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable
+      source_stage: Develop
+
+  - id: OMS-ENV-004
+    title: "serviceAccount con valor (GSA del pod, per-ambiente)"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: serviceAccount, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: manual
+      hint: "El SA es per-ambiente — no copiar de otro env a ciegas"
+
+  - id: OMS-ENV-005
+    title: "DB_PWD existe en los stages funcionales"
+    severity: HIGH
+    category: env_variables
+    rule: STAGE_VARIABLES
+    source: env_variable
+    args: {name: DB_PWD, stages: functional}
+    assert: {operator: not_empty_all}
+    fix:
+      action: parity_variable
+      source_stage: Production
+
+  # ════ Secrets OMS ════
+
+  - id: OMS-SEC-001
+    title: "gkeSecretManager y ksaSecretManager marcadas secret"
+    severity: HIGH
+    category: secrets
+    rule: RULE_1_SECRET
+    source: env_variable
+    args:
+      names: [gkeSecretManager, ksaSecretManager]
+      stages: functional
+    assert: {operator: is_secret_all}
+    fix: {action: mark_secret}
+
+  # ════ Properties / Artifacts ════
+
+  - id: OMS-PROP-001
+    title: "Folder del componente con RELEASE_ID coincide con el release"
+    severity: LOW
+    category: properties
+    rule: PROPERTIES_REPO
+    source: properties_repo
+    args: {field: props_evaluable}
+    assert: {operator: equals, value: true}
+    fix: {action: manual, hint: "El commit del folder debe amarrar el release"}
+
+  - id: OMS-ART-001
+    title: "Artifact build presente con PR mergeado a master"
+    severity: HIGH
+    category: artifacts
+    rule: BRANCH_CONFIG
+    source: pr
+    args: {field: pr_matches}
+    assert: {operator: equals, value: true}
+    fix: {action: manual, hint: "El release debe venir de un merge a master"}
+
+  - id: OMS-ART-002
+    title: "Artifact de properties (repo git) presente"
+    severity: HIGH
+    category: artifacts
+    rule: STAGE_VARIABLES
+    source: artifact
+    args: {kind: properties_git}
+    assert: {operator: exists}
+    fix: {action: manual, hint: "Agregar artifact alias del repo properties"}
+
+  # ════ Comparativo install↔rollback ════
+
+  - id: OMS-CMP-001
+    title: "Tasks install y rollback idénticas (salvo RELEASE_ID/excepto)"
+    severity: MEDIUM
+    category: comparativo
+    rule: INSTALL_ROLLBACK_PARITY
+    source: comparativo
+    args: {compare: tasks}
+    assert: {operator: equals, value: true}
+    fix: {action: manual, hint: "Drift install↔rollback — opción 50 lo detalla"}
+
+  # ════ Tasks ════
+
+  - id: OMS-TSK-001
+    title: "Task 'get file properties' presente en stages funcionales"
+    severity: MEDIUM
+    category: tasks
+    rule: PIPELINE_TASK_REQUIRED
+    source: stage_tasks
+    args: {task_name: "get file properties", stages: functional}
+    assert: {operator: present_in_all}
+    fix:
+      action: manual
+      hint: "El stage no lee el secure file — revisar tasks del environment"
+
+  - id: OMS-TSK-002
+    title: "Tasks de descarga usan secureFile = $(SECURE_FILE_NAME)"
+    severity: HIGH
+    category: tasks
+    rule: VAL_SECUREFILE
+    source: stage_tasks
+    args: {task_name_regex: "(?i)secure.?file|download",
+           input: secureFile, stages: functional}
+    assert: {operator: input_equals_var, value: "$(input.secure_file_var)"}
+    fix:
+      action: manual
+      hint: "El input secureFile debe referenciar la variable del perfil"
+
+  - id: OMS-TSK-003
+    title: "Orden de tasks: validación ANTES del deploy en cada stage"
+    severity: LOW
+    category: tasks
+    rule: PIPELINE_TASK_ORDER
+    source: stage_tasks
+    args: {before: "(?i)valid|properties",
+           after: "(?i)deploy|apply|kubectl", stages: functional}
+    assert: {operator: ordered_before}
+    fix: {action: manual}
+
+  # ════ Folio Service Desk ════
+
+  - id: OMS-FOL-001
+    title: "Folio generable (campos requeridos presentes)"
+    severity: LOW
+    category: folio
+    rule: FOLIO
+    source: folio
+    args: {required: [install_image, prod_image, props_repo_name]}
+    assert: {operator: all_present}
+    fix: {action: manual, hint: "Sin folio no se documenta el deploy en SD"}

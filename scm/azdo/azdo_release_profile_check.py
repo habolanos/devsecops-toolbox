@@ -54,14 +54,14 @@ try:
     from scm.azdo.scm_inspection_remediator import (
         get_azdo_params, resolve_outcome_dir,
         EXCLUDED_RELEASE_SCOPE_STAGES, parse_log,
-        generate_release_template,
+        generate_template, generate_release_template,
     )
 except ImportError:
     sys.path.insert(0, str(BASE_DIR))
     from scm_inspection_remediator import (
         get_azdo_params, resolve_outcome_dir,
         EXCLUDED_RELEASE_SCOPE_STAGES, parse_log,
-        generate_release_template,
+        generate_template, generate_release_template,
     )
 
 try:
@@ -88,7 +88,7 @@ except ImportError:
         _is_infra_stage, pipeline_name, _var_entry_value, _var_is_secret,
     )
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 __author__ = "Harold Adrian"
 
 console = Console()
@@ -436,6 +436,32 @@ def _check_assert(assert_: dict):
     return op, (assert_ or {}).get("value")
 
 
+def _eval_scalar(actual, op, value):
+    """Operadores genéricos sobre un valor escalar/lista:
+    ``contains``/``not_contains`` (substring o elemento de lista) y
+    ``gt``/``lt`` (comparación numérica). ``None`` si el op no es genérico."""
+    if op in ("contains", "not_contains"):
+        if actual is None:
+            hay = False
+        elif isinstance(actual, (list, tuple, set)):
+            hay = value in actual
+        else:
+            hay = str(value) in str(actual)
+        ok = hay if op == "contains" else not hay
+        return _result("pass" if ok else "fail",
+                       actual=repr(actual), expected=f"{op} {value!r}")
+    if op in ("gt", "lt"):
+        try:
+            a, b = float(actual), float(value)
+        except (TypeError, ValueError):
+            return _result("skip",
+                           actual=f"'{actual}' o '{value}' no numérico")
+        ok = (a > b) if op == "gt" else (a < b)
+        return _result("pass" if ok else "fail",
+                       actual=repr(actual), expected=f"{op} {value}")
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Evaluadores por source
 # ---------------------------------------------------------------------------
@@ -499,6 +525,9 @@ def _eval_var_fields(vars_dict: dict, args: dict, assert_: dict,
                                else "no-secret/ausente"),
                        expected="isSecret=true")
     else:
+        res = _eval_scalar(val, op, value)
+        if res is not None:
+            return res
         return _result("skip", actual=f"operador '{op}' no soportado "
                                       f"en {scope}")
     return _result("pass" if ok else "fail",
@@ -656,6 +685,9 @@ def src_validator_log(ctx, args, assert_):
     elif op == "exists":
         ok = actual is not None
     else:
+        res = _eval_scalar(actual, op, value)
+        if res is not None:
+            return res
         return _result("skip", actual=f"operador '{op}' no soportado "
                                       "en validator_log")
     return _result("pass" if ok else "fail",
@@ -694,6 +726,9 @@ def src_properties_repo(ctx, args, assert_):
     elif op == "exists":
         ok = actual is not None
     else:
+        res = _eval_scalar(actual, op, value)
+        if res is not None:
+            return res
         return _result("skip", actual=f"operador '{op}' no soportado "
                                       "en properties_repo")
     return _result("pass" if ok else "fail",
@@ -714,6 +749,9 @@ def src_pr(ctx, args, assert_):
     elif op == "not_empty":
         ok = actual not in (None, "")
     else:
+        res = _eval_scalar(actual, op, value)
+        if res is not None:
+            return res
         return _result("skip", actual=f"operador '{op}' no soportado "
                                       "en pr")
     return _result("pass" if ok else "fail",
@@ -812,6 +850,45 @@ def src_stage_tasks(ctx, args, assert_):
                        actual=(f"orden invertido en: {', '.join(bad)}"
                                if bad else "orden correcto"),
                        expected="validación antes que deploy")
+
+    if op in ("contains", "not_contains"):
+        # alguna task cuyo `field` (lista o string) contiene `value`
+        field = args.get("field", "external_commands")
+        hits = [(s, t["name"], t.get(field))
+                for s, tasks in stage_tasks.items() for t in tasks
+                if t.get(field) is not None and (
+                    (isinstance(t[field], (list, tuple, set))
+                     and value in t[field])
+                    or (not isinstance(t[field], (list, tuple, set))
+                        and str(value) in str(t[field])))]
+        ok = bool(hits) if op == "contains" else not hits
+        return _result("pass" if ok else "fail",
+                       actual=(f"{hits[0][0]}/{hits[0][1]}: "
+                               f"{hits[0][2]}"
+                               f"{'…' if len(hits) > 1 else ''}"
+                               if hits else "ninguna task"),
+                       expected=f"{op} {value!r} en {field}")
+
+    if op in ("gt", "lt"):
+        # alguna task con `field` numérico > / < `value`
+        field = args.get("field", "inline_script_chars")
+        try:
+            limit = float(value)
+        except (TypeError, ValueError):
+            return _result("skip", actual=f"{op}: valor '{value}' "
+                                          "no numérico")
+        hits = [(s, t["name"], t[field])
+                for s, tasks in stage_tasks.items() for t in tasks
+                if isinstance(t.get(field), (int, float))
+                and (t[field] > limit if op == "gt"
+                     else t[field] < limit)]
+        ok = bool(hits)
+        return _result("pass" if ok else "fail",
+                       actual=(f"{hits[0][0]}/{hits[0][1]}: "
+                               f"{hits[0][2]}"
+                               f"{'…' if len(hits) > 1 else ''}"
+                               if hits else "ninguna task"),
+                       expected=f"alguna task con {field} {op} {value}")
 
     return _result("skip", actual=f"combinación args/operador no "
                                   f"soportada en stage_tasks ({op})")
@@ -1226,8 +1303,14 @@ def get_args():
     p.add_argument("--threshold", type=float, default=0,
                    help="score mínimo exigido (0-100)")
     p.add_argument("--fix-template", action="store_true",
-                   help="generar yaml de fix para las fallas "
-                        "(formato opción 42)")
+                   help="genera template(s) de corrección para las fallas")
+    p.add_argument("--target", choices=["release", "definition", "both"],
+                   default="release",
+                   help="destino del --fix-template: release (opción 42), "
+                        "definition (opción 41) o both")
+    p.add_argument("--definition-id", default="",
+                   help="definition id del fix a nivel definición "
+                        "(default: la del release evaluado)")
     p.add_argument("--dry-run", action="store_true",
                    help="con --fix-template: solo genera, no aplica")
     p.add_argument("--org", default=None)
@@ -1394,12 +1477,26 @@ def main() -> int:
     if args.fix_template and ev["counts"]["fail"]:
         rules = fix_rules(ev["results"], ctx)
         if rules:
-            tpl = generate_release_template(
-                rules, str(release_id), ctx["pipeline_name"])
-            console.print(f"\n[green]{ICON_DOC}[/] Fix template "
-                          f"({len(rules)} reglas): {tpl}")
-            console.print("[dim]Aplicar con la opción 42 "
-                          "(pipeline_cd_update_release)[/]")
+            if args.target in ("release", "both"):
+                tpl = generate_release_template(
+                    rules, str(release_id), ctx["pipeline_name"])
+                console.print(f"\n[green]{ICON_DOC}[/] Fix template "
+                              f"release ({len(rules)} reglas): {tpl}")
+                console.print("[dim]Aplicar con la opción 42 "
+                              "(pipeline_cd_update_release)[/]")
+            if args.target in ("definition", "both"):
+                def_id = args.definition_id or ctx.get("definition_id")
+                if not def_id:
+                    console.print("[yellow]Sin definition-id — "
+                                  "omitido fix de definición[/]")
+                else:
+                    tpl = generate_template(
+                        rules, str(def_id), ctx["pipeline_name"])
+                    console.print(f"[green]{ICON_DOC}[/] Fix template "
+                                  f"definición ({len(rules)} reglas): "
+                                  f"{tpl}")
+                    console.print("[dim]Aplicar con la opción 41 "
+                                  "(pipeline_updater)[/]")
         else:
             console.print("[yellow]Las fallas no generan reglas "
                           "automáticas (fix manual/redeploy).[/]")

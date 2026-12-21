@@ -144,7 +144,6 @@ El diseño es consistente con todo lo existente:
 - Ubicación natural `scm/azdo/profiles/` + tests en `tests/unit/`.
 
 **Confirmo**: la opción generadora es viable, complementaria (56 = escribe el
-perfil que 55 evalúa) y cabe en ~400-500 líneas reutilizando la maquinaria.
+perfil que 57 evalúa) y cabe en ~400-500 líneas reutilizando la maquinaria.
 
-¿Procedo al `04_PLAN_IMPLEMENTACION` (55 + 56) o prefieres ajustar algo del
-alcance del generador primero?
+**Estado:** ✅ implementada en v1.9.131 — ver `04_PLAN_IMPLEMENTACION.md`.
