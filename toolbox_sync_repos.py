@@ -23,6 +23,14 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+# stdout/stderr en UTF-8: sin esto, la consola Windows (cp1252) crashea
+# al imprimir box-drawing/emojis.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # CONFIGURACIÓN
 # ═══════════════════════════════════════════════════════════════════════════════
