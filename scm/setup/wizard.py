@@ -132,6 +132,11 @@ class SetupWizard:
                     self.console.print(f"[dim]Skip: {step.title}[/dim]")
                 else:
                     print(f"Skip: {step.title}")
+                # Seccion skippeada → deshabilitarla (evita placeholders
+                # <TU_*> stale y el '✅' enganoso en el resumen)
+                sec = config.get(step.section)
+                if isinstance(sec, dict):
+                    sec["enabled"] = False
                 continue
 
             values = step.run_with_validation()

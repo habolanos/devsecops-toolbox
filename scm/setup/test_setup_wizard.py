@@ -101,6 +101,44 @@ class TestConfigValidator(unittest.TestCase):
         errors = ConfigValidator.validate(config)
         self.assertTrue(len(errors) >= 1)
 
+    def test_placeholders_in_disabled_section_ignored(self):
+        # Secciones skippeadas (enabled: false) con <TU_*> no son error
+        config = {
+            "azdo": {"organization_url": "https://dev.azure.com/org",
+                     "project": "proj", "pat": "pat123", "enabled": True},
+            "gcp": {"project_id": "my-project"},
+            "global": {"output_dir": "outcome"},
+            "azure": {"enabled": False, "tenant_id": "<TU_TENANT_ID>",
+                      "subscription_id": "<TU_SUBSCRIPTION_ID>"},
+            "dashboard": {"enabled": True,
+                          "notifications": {"enabled": False,
+                                            "webhook_url": "<TU_TEAMS_WEBHOOK_URL>"}},
+        }
+        errors = ConfigValidator.validate(config)
+        self.assertEqual(errors, [])
+
+    def test_placeholders_in_enabled_section_flagged(self):
+        config = {
+            "azdo": {"organization_url": "https://dev.azure.com/org",
+                     "project": "proj", "pat": "pat123", "enabled": True},
+            "gcp": {"project_id": "my-project"},
+            "global": {"output_dir": "outcome"},
+            "azure": {"enabled": True, "tenant_id": "<TU_TENANT_ID>"},
+        }
+        errors = ConfigValidator.validate(config)
+        self.assertTrue(any("TU_TENANT_ID" in e for e in errors))
+
+    def test_org_url_without_name_flagged(self):
+        # organization_url sin nombre de org (https://dev.azure.com/) es error
+        config = {
+            "azdo": {"organization_url": "https://dev.azure.com/",
+                     "project": "proj", "pat": "pat123"},
+            "gcp": {"project_id": "my-project"},
+            "global": {"output_dir": "outcome"},
+        }
+        errors = ConfigValidator.validate(config)
+        self.assertTrue(any("organization" in e for e in errors))
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # AZDO STEP TESTS
@@ -170,6 +208,32 @@ class TestAzdoStep(unittest.TestCase):
         }
         errors = step.validate(values)
         self.assertTrue(any("Organization" in e for e in errors))
+
+    def test_validate_org_url_without_name(self):
+        # "https://dev.azure.com/" sin nombre de org → error (bug real)
+        step = AzdoStep(self.console, self.template)
+        values = {
+            "organization_url": "https://dev.azure.com/",
+            "project": "myproject",
+            "pat": "abc123",
+        }
+        errors = step.validate(values)
+        self.assertTrue(any("Organization" in e for e in errors))
+
+    def test_run_reprompts_empty_org(self):
+        # Enter vacio en org → re-pregunta hasta recibir un valor
+        step = AzdoStep(self.console, self.template)
+        step.ask = MagicMock(side_effect=[
+            "",                # org vacio → re-prompt
+            "Coppel-Retail",   # re-prompt
+            "myproject",
+            "",
+            "mypat123"
+        ])
+        result = step.run()
+        self.assertEqual(result["organization"], "Coppel-Retail")
+        self.assertEqual(result["organization_url"],
+                         "https://dev.azure.com/Coppel-Retail")
 
     def test_validate_missing_project(self):
         step = AzdoStep(self.console, self.template)

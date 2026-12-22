@@ -31,6 +31,20 @@ class AzdoStep(WizardStep):
             "Organization name (ej: Coppel-Retail)",
             default=default_org
         )
+        # Re-preguntar si quedo vacio (Enter sin default) — una org vacia
+        # genera organization_url = "https://dev.azure.com/" (roto)
+        for _ in range(2):
+            if self._normalize_org_name(org_input):
+                break
+            msg = "La organizacion es requerida (ej: Coppel-Retail)"
+            if self.console:
+                self.console.print(f"[red]{msg}[/red]")
+            else:
+                print(f"ERROR: {msg}")
+            org_input = self.ask(
+                "Organization name (ej: Coppel-Retail)",
+                default=default_org
+            )
         project = self.ask(
             "Project name",
             default=template.get("project", "")
@@ -76,7 +90,9 @@ class AzdoStep(WizardStep):
 
         if not pat or "<TU_" in pat:
             errors.append("PAT token es requerido")
-        if not org_url or "<TU_" in org_url:
+        # org_url valida debe traer nombre de org tras dev.azure.com/
+        if not org_url or "<TU_" in org_url or \
+                org_url.rstrip("/").endswith("dev.azure.com"):
             errors.append("Organization es requerida")
         if not project or "<TU_" in project:
             errors.append("Project name es requerido")

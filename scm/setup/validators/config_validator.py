@@ -43,12 +43,27 @@ class ConfigValidator:
 
     @classmethod
     def _check_placeholders(cls, config: Dict[str, Any]) -> List[str]:
-        """Busca placeholders <TU_*> sin hidratar en todo el config."""
+        """Busca placeholders <TU_*> sin hidratar. Los dicts con
+        `enabled: false` (secciones skippeadas/deshabilitadas y sub-features
+        como notifications) no cuentan — sus placeholders son inertes."""
         errors: List[str] = []
-        text = str(config)
-        matches = cls.PLACEHOLDER_PATTERN.findall(text)
+        matches: List[str] = []
+
+        def _walk(node: Any) -> None:
+            if isinstance(node, dict):
+                if node.get("enabled") is False:
+                    return
+                for v in node.values():
+                    _walk(v)
+            elif isinstance(node, list):
+                for v in node:
+                    _walk(v)
+            elif isinstance(node, str):
+                matches.extend(cls.PLACEHOLDER_PATTERN.findall(node))
+
+        _walk(config)
         if matches:
-            unique = list(set(matches))
+            unique = list(dict.fromkeys(matches))
             errors.append(f"Placeholders sin hidratar: {', '.join(unique)}")
         return errors
 
@@ -73,6 +88,11 @@ class ConfigValidator:
                 value = section_data.get(field, "")
                 if not value or cls.PLACEHOLDER_PATTERN.search(str(value)):
                     errors.append(f"{section}.{field} esta vacio o tiene placeholder")
+                elif field == "organization_url" and \
+                        str(value).rstrip("/").endswith("dev.azure.com"):
+                    errors.append(
+                        "azdo.organization_url no tiene nombre de "
+                        "organizacion (https://dev.azure.com/<org>)")
         return errors
 
     @classmethod
