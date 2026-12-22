@@ -51,7 +51,7 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 PARAM_RX = re.compile(r"^(?P<indent>\s*)parameters\s*:\s*(?:#.*)?$")
 HARBOR_RX = re.compile(
@@ -173,8 +173,50 @@ def _write_file(path: Path, text: str, newline: str, had_bom: bool):
     path.write_bytes(text.replace("\n", newline).encode(enc))
 
 
+def resolve_repo_root(spec: str) -> Path:
+    """Resuelve la raíz del repo de definiciones. Rutas relativas se prueban
+    desde el cwd, luego relativas al padre del toolbox (`<repos-publics>/<spec>`
+    y `<repos-publics>/<basename>` — cubre `../repo` y `repo` corriendo desde
+    cualquier subcarpeta). Retorna Path absoluto o None."""
+    p = Path(spec)
+    if p.is_absolute():
+        cands = [p]
+    else:
+        base = Path(__file__).resolve().parents[3]   # carpeta de repos
+        cands = [Path.cwd() / spec, base / spec, base / p.name]
+    for c in cands:
+        if c.is_dir():
+            return c.resolve()
+    return None
+
+
+def _find_in_repo(repo_root: Path, token: str) -> Path:
+    """Busca un archivo por nombre dentro del repo: primero exacto
+    (`**/nombre.yml`), luego por token sin sufijo -CI (`**/*token*.yml`).
+    Retorna el match único o None."""
+    name = Path(token).name
+    stems = {name}
+    if not name.lower().endswith((".yml", ".yaml")):
+        stems.add(name + ".yml")
+        stems.add(name + ".yaml")
+        core = re.sub(r"(?i)[-_]ci$", "", name)
+        if core != name:
+            stems.add(core + ".yml")
+            stems.add(core + ".yaml")
+    for stem in sorted(stems):
+        hits = [h for h in repo_root.rglob(stem) if h.is_file()]
+        if len(hits) == 1:
+            return hits[0]
+    # búsqueda difusa por contenido del token
+    core = re.sub(r"(?i)[-_]ci$", "", Path(token).stem)
+    hits = [h for h in repo_root.rglob(f"*{core}*.yml")
+            if h.is_file()] if core else []
+    return hits[0] if len(hits) == 1 else None
+
+
 def resolve_files(spec: str, repo_root: Path) -> list:
-    """`--files a,b,c` → [(Path, rel_label)]. Relativo a repo_root o absoluto."""
+    """`--files a,b,c` → [(Path, rel_label)]. Relativo a repo_root o absoluto;
+    si no existe, busca por nombre dentro del repo (con/sin .yml y -CI)."""
     files = []
     for part in spec.split(","):
         part = part.strip().strip('"').strip("'")
@@ -183,6 +225,10 @@ def resolve_files(spec: str, repo_root: Path) -> list:
         p = Path(part)
         if not p.is_absolute():
             p = repo_root / part
+        if not p.is_file():
+            found = _find_in_repo(repo_root, part)
+            if found:
+                p = found
         files.append((p, part))
     return files
 
@@ -233,9 +279,10 @@ def main(argv=None) -> int:
     if not repo:
         print("❌ Se requiere la ubicación del repo")
         return 1
-    repo_root = Path(repo).resolve()
-    if not repo_root.is_dir():
-        print(f"❌ No existe el directorio: {repo_root}")
+    repo_root = resolve_repo_root(repo)
+    if repo_root is None:
+        print(f"❌ No existe el directorio: {repo} "
+              f"(probado relativo al cwd y como sibling del toolbox)")
         return 1
 
     files_spec = args.files or _ask(
@@ -262,29 +309,37 @@ def main(argv=None) -> int:
             print(f"  ⚠️  no existe: {label}")
             missing_n += 1
             continue
+        resolved_label = label
+        try:
+            rel = path.relative_to(repo_root)
+            if str(rel).replace("\\", "/") != label.replace("\\", "/"):
+                resolved_label = f"{label} → {rel}"
+        except ValueError:
+            pass
         try:
             text, newline, had_bom = _read_file(path)
             new_text, stats = transform(
                 text, not args.no_params_cleanup, not args.no_harbor,
                 harbor_from, args.harbor_to)
         except Exception as e:
-            print(f"  ❌ {label}: {e}")
+            print(f"  ❌ {resolved_label}: {e}")
             errors += 1
             continue
 
         if new_text == text:
-            print(f"  · sin cambios: {label}")
+            print(f"  · sin cambios: {resolved_label}")
             continue
 
         changed_n += 1
         tag = "✎" if args.apply else "≠"
-        print(f"  {tag} {label}  "
+        print(f"  {tag} {resolved_label}  "
               f"(params -{stats['params_removed']} líneas, "
               f"harbor {stats['harbor_set']})")
         if args.full_diff or not args.apply:
             diff = difflib.unified_diff(
                 text.splitlines(), new_text.splitlines(),
-                fromfile=f"a/{label}", tofile=f"b/{label}", lineterm="")
+                fromfile=f"a/{label}", tofile=f"b/{resolved_label}",
+                lineterm="")
             for dl in diff:
                 print("     " + dl)
         if args.apply:

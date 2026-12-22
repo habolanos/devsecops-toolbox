@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "azdo"))
 
 from azdo_ci_yaml_update import (
     remove_params_component_gap, set_harbor_project, transform,
-    resolve_files, main,
+    resolve_files, resolve_repo_root, _find_in_repo, main,
 )
 
 
@@ -174,6 +174,31 @@ class TestTransformAndFiles:
         files = resolve_files("a/f.yml, missing.yml", tmp_path)
         assert files[0][0].name == "f.yml"
         assert files[1][1] == "missing.yml"
+
+    def test_resolve_repo_root_sibling(self, tmp_path, monkeypatch):
+        # ../repo y repo se resuelven como siblings del toolbox
+        sibling = Path(__file__).resolve().parents[3] / "cds_pipelines-projects"
+        if sibling.is_dir():
+            got = resolve_repo_root("../cds_pipelines-projects")
+            assert got == sibling.resolve()
+        else:
+            assert resolve_repo_root("/no/existe/xyz") is None
+
+    def test_find_in_repo_variants(self, tmp_path):
+        d = tmp_path / "GCP" / "Proyecto X"
+        d.mkdir(parents=True)
+        f = d / "wsinsumos-springboot-java21-GCP.yml"
+        f.write_text("x", encoding="utf-8")
+        # nombre exacto sin extensión
+        assert _find_in_repo(tmp_path, "wsinsumos-springboot-java21-GCP") == f
+        # con sufijo -CI que no existe en el nombre real
+        assert _find_in_repo(tmp_path,
+                             "wsinsumos-springboot-java21-GCP-CI") == f
+        # path parcial existente lo resuelve resolve_files por nombre
+        got = resolve_files("wsinsumos-springboot-java21-GCP-CI", tmp_path)
+        assert got[0][0] == f
+        # inexistente → queda sin resolver
+        assert _find_in_repo(tmp_path, "nada-que-ver") is None
 
     def test_main_dry_run_and_apply(self, tmp_path, capsys):
         f = tmp_path / "p.yml"
