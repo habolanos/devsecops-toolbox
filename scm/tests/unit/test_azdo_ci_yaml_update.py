@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "azdo"))
 
 from azdo_ci_yaml_update import (
     remove_params_component_gap, set_harbor_project, transform,
-    resolve_files, resolve_repo_root, _find_in_repo, main,
+    resolve_files, resolve_repo_root, _find_in_repo,
+    build_commit_message, write_summary, main,
 )
 
 
@@ -223,3 +224,48 @@ class TestTransformAndFiles:
     def test_main_missing_file(self, tmp_path):
         rc = main(["--files", "nope.yml", "--repo-root", str(tmp_path)])
         assert rc == 0                                   # warning, no error
+
+
+class TestCommitSummary:
+    def test_build_commit_message(self):
+        results = [
+            {"file": "a.yml", "params_removed": 8, "harbor_set": 1},
+            {"file": "b.yml", "params_removed": 4, "harbor_set": 0},
+        ]
+        msg = build_commit_message(results, True, True,
+                                   "cadena_de_suministros")
+        assert "scArtifactRegistry" in msg
+        assert "harborProject='cadena_de_suministros'" in msg
+        assert "en 2 archivo(s)" in msg
+        assert "- a.yml (params -8, harbor 1)" in msg
+        assert "- b.yml (params -4, harbor 0)" in msg
+
+    def test_commit_message_only_harbor(self):
+        results = [{"file": "a.yml", "params_removed": 0, "harbor_set": 1}]
+        msg = build_commit_message(results, False, True, "x")
+        assert "scArtifactRegistry" not in msg
+        assert "harborProject='x'" in msg
+
+    def test_write_summary(self, tmp_path):
+        out = tmp_path / "sum.md"
+        results = [{"file": "a.yml", "params_removed": 8, "harbor_set": 1}]
+        write_summary(out, tmp_path, True, results, ["m.yml"], [],
+                      "chore: msg")
+        text = out.read_text(encoding="utf-8")
+        assert "Modo: APLICADO" in text
+        assert "`a.yml`" in text and "`m.yml`" in text
+        assert "chore: msg" in text
+
+    def test_main_writes_summary_and_commit(self, tmp_path, monkeypatch,
+                                            capsys):
+        monkeypatch.setenv("DEVSECOPS_OUTPUT_DIR", str(tmp_path / "outcome"))
+        f = tmp_path / "p.yml"
+        f.write_text(NESTED, encoding="utf-8")
+        rc = main(["--files", "p.yml", "--repo-root", str(tmp_path)])
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "Comentario de commit sugerido" in out
+        assert "harborProject='cadena_de_suministros'" in out
+        md = list((tmp_path / "outcome").glob("ci_yaml_update_*.md"))
+        assert len(md) == 1
+        assert "chore(ci-yaml)" in md[0].read_text(encoding="utf-8")

@@ -2143,7 +2143,12 @@ python azdo_ci_yaml_update.py --files "..." --apply \
 Preserva BOM y fin de línea (CRLF/LF) por archivo. `--apply` escribe en sitio;
 el diff/commit quedan en tu repo local (`git diff` como respaldo).
 
-Tests: `scm/tests/unit/test_azdo_ci_yaml_update.py` (15).
+Al final genera un **summary** en `outcome/ci_yaml_update_<ts>.md` (tabla por
+archivo: líneas removidas y harbor actualizados, no-encontrados, errores) e
+imprime en consola el **comentario de commit sugerido** listo para copiar —
+subject `chore(ci-yaml): ...` + body con la lista de archivos y sus stats.
+
+Tests: `scm/tests/unit/test_azdo_ci_yaml_update.py` (24).
 
 ---
 
@@ -2235,6 +2240,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-22 | 1.9.143 | **Opción 58: summary + comentario de commit al final** — tras procesar los archivos, genera `outcome/ci_yaml_update_<ts>.md` (modo, repo, tabla por archivo con líneas removidas/harbor, no-encontrados, errores) e imprime en consola el comentario de commit sugerido (`chore(ci-yaml): remover bloque scArtifactRegistry ... y harborProject='cadena_de_suministros' en N archivo(s)` + body con stats por archivo), listo para copiar al commitear en el repo de pipelines. ci_yaml_update v1.0.2. Tests: +4 (24) | `scm/azdo/azdo_ci_yaml_update.py`, `scm/tests/unit/test_azdo_ci_yaml_update.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-21 | 1.9.142 | **Setup wizard: no corrompe azdo ni falso-error por secciones skippeadas** — `AzdoStep` re-pregunta la org si queda vacía (Enter generaba `organization_url = "https://dev.azure.com/"` roto — raíz del fallo "no se pudieron obtener repositorios") y `validate` la rechaza; `ConfigValidator` ignora placeholders `<TU_*>` en dicts `enabled: false` (secciones skippeadas y sub-features como notifications) y además valida que `azdo.organization_url` traiga nombre de org; al hacer skip de un paso opcional la sección queda `enabled: false` (antes quedaba enabled con placeholders y el resumen mostraba ✅ engañoso, p.ej. AWS). setup v1.8.34. Tests: +5 (76) | `scm/setup/steps/azdo_step.py`, `scm/setup/wizard.py`, `scm/setup/validators/config_validator.py`, `scm/setup/test_setup_wizard.py`, `scm/setup/__init__.py` |
 | 2026-12-21 | 1.9.141 | **Fix org malformada en config ("https://dev.azure.com/" sin nombre)** — `ask_common_params` (launcher) y `azdo_branches_to_delete.load_config` reconstruyen la URL con `azdo.organization` cuando `organization_url` no trae org; opción 55 fallaba con "no se pudieron obtener repositorios" por URL `dev.azure.com//<proyecto>`. El valor real en config.json también corregido a `Coppel-Retail`. tools v1.8.62, branches_to_delete v1.0.1 | `scm/azdo/tools.py`, `scm/azdo/azdo_branches_to_delete.py` |
 | 2026-12-21 | 1.9.140 | **Opción 58: resolución robusta de repo-root y paths** — `--repo-root` relativo se resuelve desde el cwd y luego como sibling del toolbox (`<repos-publics>/<spec>` y por basename), así `../cds_pipelines-projects` y `cds_pipelines-projects` funcionan corriendo desde el launcher (cwd `scm/azdo`) o cualquier subcarpeta — antes fallaba con "No existe el directorio". `--files` ahora resuelve también por nombre dentro del repo: agrega `.yml`/`.yaml`, quita sufijo `-CI` del token y busca `**/*token*.yml` único (muestra `token → ruta\real`). ci_yaml_update v1.0.1. Tests: +2 (20) | `scm/azdo/azdo_ci_yaml_update.py`, `scm/tests/unit/test_azdo_ci_yaml_update.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |

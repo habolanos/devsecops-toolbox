@@ -994,6 +994,7 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-12-22 | **1.9.143** | **Opción 58: summary + comentario de commit** — al finalizar genera `outcome/ci_yaml_update_<ts>.md` (stats por archivo) e imprime el comentario de commit sugerido listo para copiar (`chore(ci-yaml): ...` + lista de archivos). v1.0.2. Tests: +4 |
 | 2026-12-21 | **1.9.142** | **Setup wizard: org vacía y validación de skip** — Enter vacío en "Organization name" generaba `organization_url` roto (`dev.azure.com/` sin org) → ahora re-pregunta y `validate` lo rechaza; el validador ya no marca como error los `<TU_*>` de secciones deshabilitadas/skippeadas, y skip deja `enabled: false` (el resumen ✅ de AWS/Dashboard era engañoso). setup v1.8.34. Tests: +5 |
 | 2026-12-21 | **1.9.141** | **Fix azdo: org malformada en config** — `organization_url` sin nombre de org ("https://dev.azure.com/") rompía todas las tools ("no se pudieron obtener repositorios" en opción 55); launcher y `azdo_branches_to_delete` reconstruyen la URL desde `azdo.organization`. tools v1.8.62, branches_to_delete v1.0.1 |
 | 2026-12-21 | **1.9.140** | **Opción 58: resolución robusta de paths** — `--repo-root` relativo ahora funciona desde el launcher (cwd `scm/azdo`) y cualquier subcarpeta (fallback a sibling del toolbox por spec y basename); `--files` resuelve nombres de pipeline sin path (`**/*token*.yml`, quita `-CI`). v1.0.1. Tests: +2 |

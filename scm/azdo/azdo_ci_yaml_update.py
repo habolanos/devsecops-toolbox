@@ -42,6 +42,7 @@ import argparse
 import difflib
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 # stdout/stderr en UTF-8 (consolas Windows cp1252).
@@ -51,7 +52,19 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-__version__ = "1.0.1"
+# --- Directorio de salida centralizado (convención outcome/) ---
+try:
+    from utils import get_output_dir
+except ImportError:
+    import os as _os
+    from pathlib import Path as _Path
+    def get_output_dir(default="outcome"):
+        env = _os.getenv("DEVSECOPS_OUTPUT_DIR")
+        p = _Path(env) if env else _Path(default)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+__version__ = "1.0.2"
 
 PARAM_RX = re.compile(r"^(?P<indent>\s*)parameters\s*:\s*(?:#.*)?$")
 HARBOR_RX = re.compile(
@@ -261,6 +274,62 @@ def get_args(argv=None):
     return p.parse_args(argv)
 
 
+def build_commit_message(results: list, do_params: bool, do_harbor: bool,
+                         harbor_to: str) -> str:
+    """Genera el comentario de commit sugerido a partir de los archivos
+    modificados. `results` = [{file, params_removed, harbor_set}]."""
+    n = len(results)
+    parts = []
+    if do_params:
+        parts.append("remover bloque scArtifactRegistry (parameters→component)")
+    if do_harbor:
+        parts.append(f"harborProject='{harbor_to}'")
+    subject = (f"chore(ci-yaml): {' y '.join(parts) or 'actualización'} "
+               f"en {n} archivo(s)")
+    body = "\n".join(
+        f"- {r['file']} "
+        f"(params -{r['params_removed']}, harbor {r['harbor_set']})"
+        for r in results)
+    return f"{subject}\n\n{body}"
+
+
+def write_summary(path_out: Path, repo_root: Path, apply: bool,
+                  results: list, missing: list, errors: list,
+                  commit_msg: str) -> None:
+    """Escribe el summary markdown con stats y el comentario de commit."""
+    mode = "APLICADO" if apply else "DRY-RUN"
+    lines = [
+        "# CI YAML Update — Summary",
+        "",
+        f"- Fecha: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"- Modo: {mode}",
+        f"- Repo: {repo_root}",
+        f"- Modificados: {len(results)} | No encontrados: {len(missing)}"
+        f" | Errores: {len(errors)}",
+        "",
+        "## Archivos modificados",
+        "",
+        "| Archivo | Líneas removidas (params→component) | harborProject |",
+        "|---|---|---|",
+    ]
+    for r in results:
+        lines.append(f"| `{r['file']}` | {r['params_removed']} | "
+                     f"{r['harbor_set']} |")
+    if missing:
+        lines += ["", "## No encontrados", ""]
+        lines += [f"- `{m}`" for m in missing]
+    lines += [
+        "",
+        "## Comentario de commit sugerido",
+        "",
+        "```",
+        commit_msg,
+        "```",
+        "",
+    ]
+    path_out.write_text("\n".join(lines), encoding="utf-8")
+
+
 def _ask(prompt_text: str, default: str = "") -> str:
     suffix = f" [{default}]" if default else ""
     try:
@@ -303,11 +372,12 @@ def main(argv=None) -> int:
         print("❌ --files vacío")
         return 1
 
-    changed_n, missing_n, errors = 0, 0, 0
+    changed_n, errors = 0, 0
+    results, missing, err_files = [], [], []
     for path, label in targets:
         if not path.is_file():
             print(f"  ⚠️  no existe: {label}")
-            missing_n += 1
+            missing.append(label)
             continue
         resolved_label = label
         try:
@@ -324,6 +394,7 @@ def main(argv=None) -> int:
         except Exception as e:
             print(f"  ❌ {resolved_label}: {e}")
             errors += 1
+            err_files.append(resolved_label)
             continue
 
         if new_text == text:
@@ -335,6 +406,7 @@ def main(argv=None) -> int:
         print(f"  {tag} {resolved_label}  "
               f"(params -{stats['params_removed']} líneas, "
               f"harbor {stats['harbor_set']})")
+        results.append({"file": resolved_label, **stats})
         if args.full_diff or not args.apply:
             diff = difflib.unified_diff(
                 text.splitlines(), new_text.splitlines(),
@@ -345,8 +417,27 @@ def main(argv=None) -> int:
         if args.apply:
             _write_file(path, new_text, newline, had_bom)
 
-    print(f"\nResumen: {changed_n} modificados, {missing_n} no encontrados,"
+    print(f"\nResumen: {changed_n} modificados, {len(missing)} no encontrados,"
           f" {errors} errores — {'APLICADO' if args.apply else 'DRY-RUN (agrega --apply)'}")
+
+    # ── Summary + comentario de commit ───────────────────────────────────────
+    if results:
+        commit_msg = build_commit_message(
+            results, not args.no_params_cleanup, not args.no_harbor,
+            args.harbor_to)
+        out_dir = get_output_dir("outcome")
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        summary_path = out_dir / f"ci_yaml_update_{ts}.md"
+        write_summary(summary_path, repo_root, args.apply,
+                      results, missing, err_files, commit_msg)
+        print(f"📄 Summary: {summary_path}\n")
+        banner = "─" * 60
+        print(banner)
+        print("💬 Comentario de commit sugerido"
+              + ("" if args.apply else " (para cuando apliques)") + ":")
+        print(banner)
+        print(commit_msg)
+        print(banner)
     return 1 if errors else 0
 
 
