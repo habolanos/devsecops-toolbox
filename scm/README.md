@@ -201,7 +201,7 @@ En el menú principal:
 - 📋 Inventario (7 herramientas)
 - 📊 Health Score (4 herramientas)
 - 🎯 Calidad Deploy (2 herramientas)
-- 🔧 Update Pipelines (10 herramientas)
+- 🔧 Update Pipelines (11 herramientas)
 
 **🆕 Nuevas herramientas v1.6.10:**
 - **Pipeline Rollback** (#22) - Sistema completo de rollback con 3 métodos:
@@ -314,7 +314,7 @@ El launcher principal muestra un menú interactivo:
 │ 3  │ ✅     │ 🟠 Amazon Web Services    │ 54 herramientas: IAM, RDS, VPC,   │
 │    │        │                          │ EKS, ECR, EC2, Lambda, ECS        │
 ├────┼────────┼──────────────────────────┼────────────────────────────────────┤
-│ 4  │ ✅     │ 🔷 Azure DevOps           │ 46 herramientas: PRs, políticas,  │
+│ 4  │ ✅     │ 🔷 Azure DevOps           │ 47 herramientas: PRs, políticas,  │
 │    │        │                          │ releases, pipeline management     │
 ├────┼────────┼──────────────────────────┼────────────────────────────────────┤
 │ 5  │ ✅     │ 🐧 Terminal Scripts       │ 11 scripts shell agnósticos: TLS, │
@@ -994,6 +994,7 @@ Definido en `scm/config.json` sección `global.output_dir` (default: `"outcome"`
 
 | Fecha | Versión | Descripción |
 |-------|---------|-------------|
+| 2026-12-21 | **1.9.139** | **Nueva opción 58 (azdo): CI YAML Updater local** — `azdo_ci_yaml_update.py` edita en lote `.yml` de pipelines CI del repo local de definiciones (pide `--repo-root`/`--files` si faltan): remueve lo que está entre `parameters:` y `component:` (condicionales `${{ if/else }}` de scArtifactRegistry, anidados incluidos) y reasigna `harborProject` a `cadena_de_suministros`. Dry-run con diff por default, `--apply` en sitio. v1.0.0. Tests: +18 |
 | 2026-12-17 | **1.9.133** | **Opción 57 fase 4: `extends` + `inputs` en perfiles** — herencia de perfiles por `profile.extends` (merge recursivo, override por check.id, ciclos detectados) e inputs parametrizados `$(input.*)` resueltos en args/assert/fix (`--set`/`--inputs` override). Semilla `springboot-generic-gcp.yaml` + ejemplo gate CI. profile_check v1.0.1. Tests: +9 |
 | 2026-12-17 | **1.9.132** | **Nueva opción 57 (azdo): Release Profile Check** — `azdo_release_profile_check.py` valida un Release ID contra un `profile_*.yaml` de `scm/azdo/profiles/` (opción 56): match rankea perfiles → menú, require_stages → no-aplicable (exit 3), checks sobre 12 fuentes (vars release/def/env, validator_log, tasks, artifacts, PR, properties, inspection_rules, comparativo, folio), score % + fix por falla, `--fix-template` → yaml opción 42. v1.0.0. Tests: +46 |
 | 2026-12-17 | **1.9.131** | **Nueva opción 56 (azdo): Release Profile Generator** — `azdo_release_profile_generate.py` analiza un Release ID golden y emite `profile_<app>.yaml` (match + checks inferidos + fix) en `outcome/`/`scm/azdo/profiles/`; vars vacías/per-env → warnings. Insumo de la futura opción 57 (validador). v1.0.0. Tests: +22 |

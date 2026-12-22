@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.60"
+__version__ = "1.8.61"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -440,6 +440,16 @@ TOOLS: Dict = {
         "path":        "azdo_release_profile_check.py",
         "args":        ["--interactive"],
         "group":       "release",
+        "status":      "ready",
+    },
+    "58": {
+        "name":        "CI YAML Updater (local)",
+        "description": "Edita en lote los .yml de pipelines CI en el repo local de definiciones: pide la ubicación del repo si no se pasa --repo-root y recorre los paths de --files (separados por coma). Remueve TODO lo que está entre 'parameters:' y su hijo 'component:' (condicionales ${{ if }}/${{ else }} de scArtifactRegistry —simples y anidados—, comentarios y blancos) y reasigna harborProject a 'cadena_de_suministros' (--harbor-from/--harbor-to) preservando comentarios. Solo toca bloques parameters: con component: directo. Sin API: dry-run con diff por default, --apply escribe en sitio preservando BOM/CRLF (el commit queda en tu repo).",
+        "path":        "azdo_ci_yaml_update.py",
+        "args":        ["--files", "--repo-root", "--apply",
+                        "--no-params-cleanup", "--no-harbor",
+                        "--harbor-from", "--harbor-to"],
+        "group":       "updatepipe",
         "status":      "ready",
     },
     "54": {
@@ -1986,6 +1996,75 @@ def run_tool(tool_key: str):
                         print(f"\n{Colors.YELLOW}⚠ El perfil elegido no aplica a este release.{Colors.ENDC}")
                     else:
                         print(f"\n{Colors.RED}✗ Fallas detectadas (exit {result.returncode}){Colors.ENDC}")
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            else:
+                print(f"{Colors.RED}❌ Opción no válida.{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+    # ── Caso especial: CI YAML Updater local (tool 58) ────────────────────────
+    if tool_key == "58":
+        while True:
+            print(f"\n{Colors.BOLD}{'='*70}{Colors.ENDC}")
+            print(f"{Colors.BOLD}  📝 CI YAML Updater (archivos locales) - Seleccione una opción{Colors.ENDC}")
+            print(f"{Colors.BOLD}{'='*70}{Colors.ENDC}\n")
+            print(f"{Colors.CYAN}[1]{Colors.ENDC} Dry-run con diff (pide paths csv)")
+            print(f"{Colors.CYAN}[2]{Colors.ENDC} Aplicar cambios en los archivos (pide paths csv)")
+            print(f"{Colors.CYAN}[3]{Colors.ENDC} Ejecutar desde CLI (argumentos directos)")
+            print(f"{Colors.WARNING}[0]{Colors.ENDC} Volver al menú principal")
+            print(f"\n{Colors.BOLD}Seleccione una opción:{Colors.ENDC} ", end="")
+
+            option = input().strip()
+
+            if option == "0":
+                return
+
+            elif option in ("1", "2"):
+                repo = prompt("Repo root de definiciones",
+                              default="../cds_pipelines-projects")
+                print(f"{Colors.BOLD}Archivos a modificar (paths separados por coma, relativos al repo):{Colors.ENDC} ", end="")
+                files = input().strip()
+                if not files:
+                    print(f"{Colors.YELLOW}Sin archivos. Cancelando...{Colors.ENDC}")
+                    input("\nPresione Enter para continuar...")
+                    continue
+                cmd = [str(venv_python), str(script_path),
+                       "--files", files, "--repo-root", repo]
+                if option == "2":
+                    cmd.append("--apply")
+                print(f"\n{Colors.CYAN}▶ Ejecutando {'--apply' if option == '2' else 'dry-run'}...{Colors.ENDC}\n")
+                try:
+                    result = subprocess.run(cmd, cwd=BASE_DIR)
+                    if result.returncode == 0:
+                        print(f"\n{Colors.GREEN}✅ Completado.{Colors.ENDC}")
+                    else:
+                        print(f"\n{Colors.RED}✗ Falló (exit {result.returncode}){Colors.ENDC}")
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            elif option == "3":
+                print(f"\n{Colors.BOLD}Ingrese los argumentos completos para el script:{Colors.ENDC}")
+                print(f"{Colors.DIM}Ej: --files AWS/WMS/a.yml,GCP/x/b.yml --apply  |  --files \"...\" --harbor-from wms,ims --harbor-to cadena_de_suministros{Colors.ENDC}")
+                print(f"{Colors.BOLD}Args:{Colors.ENDC} ", end="")
+                cli_args = input().strip()
+                if not cli_args:
+                    print(f"{Colors.YELLOW}Sin argumentos. Cancelando...{Colors.ENDC}")
+                    input("\nPresione Enter para continuar...")
+                    continue
+                cmd = [str(venv_python), str(script_path)] + cli_args.split()
+                print(f"\n{Colors.CYAN}▶ Ejecutando: {' '.join(cmd[:3])} ...{Colors.ENDC}\n")
+                try:
+                    result = subprocess.run(cmd, cwd=BASE_DIR)
+                    if result.returncode == 0:
+                        print(f"\n{Colors.GREEN}✅ Completado.{Colors.ENDC}")
+                    else:
+                        print(f"\n{Colors.RED}✗ Falló (exit {result.returncode}){Colors.ENDC}")
                 except Exception as e:
                     print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
                 input("\nPresione Enter para continuar...")

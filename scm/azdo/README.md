@@ -1,6 +1,6 @@
 # Azure DevOps Tools — SCM Toolbox
 
-**46 herramientas Python** para auditoría, análisis y gestión de pipelines, políticas de ramas y pull requests en **Azure DevOps**. Incluye **Pipeline Updater Template (Tool 41)** y **Pipeline Rollback** con 3 métodos de restauración. Todas las herramientas usan la API REST de AzDO v7.2 con autenticación por PAT y ofrecen salida enriquecida en consola (Rich). **Todas generan siempre JSON + HTML en `outcome/`** (ver [Salida por defecto](#salida-por-defecto-json--html)); formatos extra vía `--output` en CLI directa.
+**47 herramientas Python** para auditoría, análisis y gestión de pipelines, políticas de ramas y pull requests en **Azure DevOps**. Incluye **Pipeline Updater Template (Tool 41)** y **Pipeline Rollback** con 3 métodos de restauración. Todas las herramientas usan la API REST de AzDO v7.2 con autenticación por PAT y ofrecen salida enriquecida en consola (Rich). **Todas generan siempre JSON + HTML en `outcome/`** (ver [Salida por defecto](#salida-por-defecto-json--html)); formatos extra vía `--output` en CLI directa.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ```
 devsecops-toolbox/scm/azdo/
-├── tools.py                       # Launcher interactivo unificado (46 herramientas)
+├── tools.py                       # Launcher interactivo unificado (47 herramientas)
 ├── azdo_pr_master_checker.py      # Herramienta 1 — PRs hacia master + validación CD
 ├── azdo_pr_pipeline_analyzer.py   # Herramienta 1b — Análisis PRs multi-rama + CD + releases
 ├── azdo_pr_abandoner.py           # Opción 53 — Abandonar PRs por IDs (csv)
@@ -170,7 +170,7 @@ python tools.py
   Q   ⚙️  Sistema              Salir
 ```
 
-> **Nota:** el ejemplo muestra una vista abreviada; el menú real lista las **46 herramientas** agrupadas por categoría (ver [índice completo](#índice-de-herramientas)).
+> **Nota:** el ejemplo muestra una vista abreviada; el menú real lista las **47 herramientas** agrupadas por categoría (ver [índice completo](#índice-de-herramientas)).
 
 **Comportamiento:**
 - Si `config.json` existe, los valores de PAT / org / proyecto se usan como defaults (solo presionas Enter).
@@ -249,6 +249,7 @@ outcome/
 | 55 | 🔒 Políticas | Branches To Delete Resolver | `azdo_branches_to_delete.py` |
 | 56 | 🚀 Releases & CD | Release Profile Generator | `azdo_release_profile_generate.py` |
 | 57 | 🚀 Releases & CD | Release Profile Check | `azdo_release_profile_check.py` |
+| 58 | 🆙 Update Pipeline | CI YAML Updater (local) | `azdo_ci_yaml_update.py` |
 
 > Las secciones siguientes documentan en detalle las herramientas principales; las que no tienen sección propia cuentan con `--help` y descripción en el menú del launcher.
 
@@ -2107,6 +2108,41 @@ fallas a reglas del remediator (`release_inspection_fix_<relId>_<ts>.yaml`).
 
 Tests: `scm/tests/unit/test_azdo_release_profile_check.py` (46).
 
+### 24 · CI YAML Updater (local) — opción 58
+
+`azdo_ci_yaml_update.py` edita en lote los `.yml` de pipelines CI ya clonados en
+el repo local de definiciones (sin API). **Solicita la ubicación del repo** si
+no se pasa `--repo-root` (sugerencia: `../cds_pipelines-projects`) y recorre
+uno a uno los paths de `--files` separados por coma (relativos al repo o
+absolutos; también los solicita si se omiten). Aplica dos transformaciones:
+
+1. **Remueve todo lo que está entre `parameters:` y su hijo `component:`** —
+   los bloques condicionales `${{ if ... }}:` / `${{ else }}:` de
+   `scArtifactRegistry` (simples y anidados), comentarios y líneas en blanco.
+   Solo actúa sobre bloques `parameters:` que tienen `component:` como hijo
+   directo; el resto queda intacto.
+2. **Reasigna `harborProject`** a `'cadena_de_suministros'` (`--harbor-from`
+   csv o `*` para cualquier valor —default—, `--harbor-to`) preservando
+   indentación y comentarios de línea.
+
+```bash
+# interactivo: pide repo y archivos
+python azdo_ci_yaml_update.py
+
+# simulación con args (default — diff por archivo, no escribe)
+python azdo_ci_yaml_update.py --files "AWS/WMS/a.yml,GCP/x/b.yml" \
+    --repo-root ../cds_pipelines-projects
+
+# aplicar + flags de control
+python azdo_ci_yaml_update.py --files "..." --apply \
+    --no-params-cleanup --no-harbor --full-diff
+```
+
+Preserva BOM y fin de línea (CRLF/LF) por archivo. `--apply` escribe en sitio;
+el diff/commit quedan en tu repo local (`git diff` como respaldo).
+
+Tests: `scm/tests/unit/test_azdo_ci_yaml_update.py` (15).
+
 ---
 
 ## API REST de Azure DevOps
@@ -2197,6 +2233,7 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-21 | 1.9.139 | **Nueva opción 58: CI YAML Updater (local)** — `azdo_ci_yaml_update.py` edita en lote los `.yml` de pipelines CI del repo local de definiciones (solicita `--repo-root` si falta; `--files` con paths csv, también interactivos). Remueve todo lo que está entre `parameters:` y su hijo `component:` (condicionales `${{ if/else }}` de scArtifactRegistry —simples y anidados—, comentarios y blancos; solo bloques parameters: con component: directo) y reasigna `harborProject` a `cadena_de_suministros` (`--harbor-from` csv o `*`, `--harbor-to`) preservando comentarios. Sin API; dry-run con diff por default, `--apply` escribe en sitio preservando BOM/CRLF. v1.0.0, tools v1.8.61. Tests: +18 | `scm/azdo/azdo_ci_yaml_update.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_ci_yaml_update.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-21 | 1.9.138 | **Opción 14: fix columnas vacías (modifiedDate/processType/yamlFilename/repository*/defaultBranch)** — el list call `build/definitions` devolvía `BuildDefinitionReference` shallow (sin `process`/`repository`/`modifiedDate`); `includeAllProperties=true` devuelve la definición completa en la misma llamada. Mismo fix en health_score (opción 16, fallback cache-less) y pipeline_status (`ultima_act`). Requiere `--force-refresh` una vez por el cache `ci_raw_*.json`. ci_detailed v1.0.2, health_score v1.0.2, pipeline_status v1.8.34 | `scm/azdo/cicd_inventory_ci_detailed.py`, `scm/azdo/cicd_inventory_health_score.py`, `scm/azdo/cicd_pipeline_status.py` |
 | 2026-12-20 | 1.9.136 | **Opción 57: cierre del catálogo de operadores + fix-template a definición** — implementados `contains`/`not_contains` (substring o elemento de lista; en `stage_tasks` = alguna task cuyo `field` contiene `value`) y `gt`/`lt` (comparación numérica; en `stage_tasks` = existe task con `field` > / < `value`) vía helper `_eval_scalar` compartido por `release_variable`/`definition_variable`/`validator_log`/`properties_repo`/`pr` — los 4 operadores diseñados en `docs/checking_nota/02_DISENO.md` §3 que faltaban. `--fix-template` ahora acepta `--target {release,definition,both}` + `--definition-id` (default: la del release): además del yaml de release (opción 42) emite `pipe_cd_inspection_fix_<defId>.yaml` (formato opción 41, reusando `generate_template` del remediator). Nuevo perfil semilla `profiles/springboot-java21-oms-gcp.yaml` — `extends` del genérico con match OMS/GKE (regex pipeline + vars gke/ksa/nameSpaceGateway + properties_git) y 14 checks propios (env OMS, secrets GKE/KSA, properties evaluable, comparativo install↔rollback, orden de tasks, folio). `redeploy_stage` queda como instrucción manual (decisión documentada). profile_check v1.0.2. Tests: +8 (63) | `scm/azdo/azdo_release_profile_check.py`, `scm/azdo/profiles/springboot-java21-oms-gcp.yaml`, `scm/tests/unit/test_azdo_release_profile_check.py`, `scm/azdo/README.md`, `docs/checking_nota/{02_DISENO,03_GENERADOR_PERFILES,04_PLAN_IMPLEMENTACION}.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-16 | 1.9.130 | **Opción 55: Branches To Delete Resolver** — nuevo `azdo_branches_to_delete.py`: genera el JSON `{organization, project, repositories:[{name, branches_to_delete:[{name, commit_id}]}]}` a partir del repo y la lista de ramas. Resuelve `commit_id` = `objectId` de `refs?filter=heads/` en UNA llamada por repo; repo por nombre exacto o substring único, ramas case-insensitive con case real de la API, faltantes como advertencia. Input: `--repo`+`--branches`, spec multi-repo `--input` (también re-input de un output previo) o prompts; salida `outcome/branches_to_delete_<ts>.json` + stdout (`--quiet`), `--strict` exit 1 con faltantes. Registrado en launcher grupo `policy`. v1.0.0. Tests: +17 | `scm/azdo/azdo_branches_to_delete.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_branches_to_delete.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
