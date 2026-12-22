@@ -82,7 +82,7 @@ except ImportError:
     requests = _types.SimpleNamespace(get=None, HTTPError=Exception)  # type: ignore[assignment]
     REQUESTS_AVAILABLE = False
 
-__version__ = "1.8.33"
+__version__ = "1.8.34"
 __author__      = "Harold Adrian"
 SCRIPT_NAME     = "cicd_pipeline_status"
 CACHE_TTL_HOURS = 24
@@ -340,7 +340,11 @@ def get_ci_definitions(org: str, project: str, headers: Dict, debug: bool = Fals
         batch_ids = ",".join(str(d["id"]) for d in batch)
         data = api_get(
             url, headers,
-            {"api-version": API_VERSION, "definitionIds": batch_ids, "includeLatestBuilds": "true"},
+            {"api-version": API_VERSION, "definitionIds": batch_ids,
+             "includeLatestBuilds": "true",
+             # sin esto la respuesta es shallow: no trae modifiedDate,
+             # process ni repository (columnas del reporte vacías)
+             "includeAllProperties": "true"},
             debug,
         )
         if data:

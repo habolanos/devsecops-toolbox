@@ -9,7 +9,7 @@ Example:
     >>> main()
 """
 
-__version__ = "1.9.137"
+__version__ = "1.9.138"
 __author__ = "Harold Adrian"
 __email__ = "harold@example.com"
 __license__ = "MIT"

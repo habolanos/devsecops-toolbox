@@ -78,7 +78,7 @@ except ImportError:
 
 load_dotenv(Path(__file__).parent.parent / ".env")
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 SCRIPT_NAME = "cicd_inventory_ci_detailed"
 DEFAULT_ORG = "Coppel-Retail"
 DEFAULT_PROJECT = "Compras.RMI"
@@ -323,9 +323,16 @@ def _fetch_ci_pipeline(definition, headers, org, project):
 
 
 def get_ci_definitions(headers, org, project):
-    """Obtiene lista de build definitions."""
+    """Obtiene lista de build definitions.
+
+    ``includeAllProperties=true`` es obligatorio: sin él el endpoint
+    devuelve BuildDefinitionReference (shallow) que NO incluye
+    ``process`` ni ``repository`` ni ``modifiedDate`` — columnas del
+    reporte que quedarían vacías.
+    """
     url = f"https://dev.azure.com/{org}/{project}/_apis/build/definitions"
-    data = safe_az_get(url, headers, {"$top": 5000})
+    data = safe_az_get(url, headers, {"$top": 5000,
+                                      "includeAllProperties": "true"})
     return data.get("value", []) if isinstance(data, dict) else []
 
 
