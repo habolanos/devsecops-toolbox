@@ -69,7 +69,7 @@ except ImportError:
         p.mkdir(parents=True, exist_ok=True)
         return p
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 __author__  = "Harold Adrian"
 API_VERSION = "7.1"
 DEFAULT_ORG_URL = "https://dev.azure.com/Coppel-Retail"
@@ -86,8 +86,14 @@ def load_config() -> Dict[str, str]:
         try:
             cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
             az = cfg.get("azdo", {})
+            org = az.get("organization_url", "")
+            # URL sin nombre de org ("https://dev.azure.com/") →
+            # reconstruir con azdo.organization si está
+            if org.rstrip("/").endswith("dev.azure.com") and \
+                    az.get("organization"):
+                org = f"{org.rstrip('/')}/{az['organization']}"
             return {"pat": az.get("pat", ""),
-                    "org": az.get("organization_url", ""),
+                    "org": org,
                     "project": az.get("project", "")}
         except Exception:
             pass

@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.61"
+__version__ = "1.8.62"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -844,7 +844,14 @@ def ask_common_params(cfg: dict, tool_key: str = "") -> dict:
     cfg_org = config_get(cfg, "azdo", "organization_url", default="")
     cfg_project = select_project(cfg)
     cfg_pat = config_get(cfg, "azdo", "pat", default="")
-    
+
+    # organization_url sin nombre de org ("https://dev.azure.com/") →
+    # intentar reconstruir con azdo.organization antes de usarla
+    if cfg_org.rstrip("/").endswith("dev.azure.com"):
+        org_name = config_get(cfg, "azdo", "organization", default="")
+        cfg_org = (f"{cfg_org.rstrip('/')}/{org_name}"
+                   if org_name else "")
+
     # Si los tres valores estan en config, usarlos directamente sin preguntar
     if cfg_org and cfg_project and cfg_pat:
         if not cfg_org.startswith("https://"):
