@@ -75,7 +75,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════════════════════════
 # METADATA
 # ═══════════════════════════════════════════════════════════════════════════════
-__version__ = "1.8.62"
+__version__ = "1.8.65"
 __author__      = "Harold Adrian"
 __description__ = "Launcher unificado de herramientas Azure DevOps"
 
@@ -580,6 +580,15 @@ TOOLS: Dict = {
         "description": "Genera el JSON branches_to_delete ({organization, project, repositories:[{name, branches_to_delete:[{name, commit_id}]}]}) a partir del repo y la lista de ramas — resuelve cada rama a su objectId con UNA llamada refs?filter=heads/ por repo. Es el input para borrar ramas vía Update Refs API (newObjectId=0000…). Soporta --repo/--branches, spec multi-repo con --input, prompts interactivos y --strict.",
         "path":        "azdo_branches_to_delete.py",
         "args":        ["--pat", "--org", "--project", "--repo", "--strict", "--debug"],
+        "group":       "policy",
+        "status":      "ready",
+    },
+    "59": {
+        "name":        "Release Branch Cleanup",
+        "description": "Submenú de limpieza de ramas release/release-* por repo: [1] dry-run lista las ramas de mayor a menor (orden natural/semver) conservando las N más nuevas (--keep, default 2), [2] borrado real vía Update Refs API (POST …/refs newObjectId=0000…, un batch por repo) con confirmación, [3] genera los JSON branches_to_delete (formato opción 55, particionados en _part<N> según --chunk-size, default 100) + reporte completo con summary, [4] CLI directa. Scope --repos all|csv, protege isLocked y defaultBranch, escaneo paralelo --workers.",
+        "path":        "azdo_release_branch_cleanup.py",
+        "args":        ["--repos", "--pattern", "--keep", "--apply", "--yes",
+                        "--emit-json", "--chunk-size", "--workers"],
         "group":       "policy",
         "status":      "ready",
     },
@@ -2082,6 +2091,94 @@ def run_tool(tool_key: str):
                 input("\nPresione Enter para continuar...")
                 continue
 
+    # ── Caso especial: Release Branch Cleanup (tool 59) ────────────────────────
+    if tool_key == "59":
+        while True:
+            print(f"\n{Colors.BOLD}{'='*70}{Colors.ENDC}")
+            print(f"{Colors.BOLD}  🧹 Release Branch Cleanup - Seleccione una opción{Colors.ENDC}")
+            print(f"{Colors.BOLD}{'='*70}{Colors.ENDC}\n")
+            print(f"{Colors.CYAN}[1]{Colors.ENDC} Dry-run (escanea y muestra qué se borraría)")
+            print(f"{Colors.CYAN}[2]{Colors.ENDC} Aplicar borrado real")
+            print(f"{Colors.CYAN}[3]{Colors.ENDC} Generar JSON branches_to_delete (partes de N repos, formato opción 55)")
+            print(f"{Colors.CYAN}[4]{Colors.ENDC} Ejecutar desde CLI (argumentos directos)")
+            print(f"{Colors.WARNING}[0]{Colors.ENDC} Volver al menú principal")
+            print(f"\n{Colors.BOLD}Seleccione una opción:{Colors.ENDC} ", end="")
+
+            option = input().strip()
+
+            if option == "0":
+                return
+
+            elif option in ("1", "2", "3"):
+                params = ask_common_params(cfg, tool_key=tool_key)
+                if not params:
+                    input("\nPresione Enter para continuar...")
+                    continue
+
+                repos = prompt("Repositorios (all | nombre1,nombre2 — exacto o substring único)",
+                               default="all")
+                pattern = prompt("Prefijo de ramas a evaluar", default="release/release-")
+                keep = prompt("Ramas más nuevas a conservar por repo", default="2")
+
+                cmd = [str(venv_python), str(script_path),
+                       "--pat", params["pat"],
+                       "--org", params["org"],
+                       "--project", params["project"],
+                       "--repos", repos or "all",
+                       "--pattern", pattern or "release/release-",
+                       "--keep", keep if keep.isdigit() else "2"]
+
+                if option == "2":
+                    cmd.append("--apply")
+                    print(f"{Colors.BOLD}¿Omitir confirmación de borrado? (s/n) [n]:{Colors.ENDC} ", end="")
+                    if input().strip().lower() == "s":
+                        cmd.append("--yes")
+                elif option == "3":
+                    cmd.append("--emit-json")
+                    chunk = prompt("Repositorios por archivo JSON (0 = un solo archivo)",
+                                   default="100")
+                    cmd += ["--chunk-size", chunk if chunk.isdigit() else "100"]
+
+                label = {1: "Dry-run", 2: "Borrado", 3: "Emit JSON"}[int(option)]
+                print(f"\n{Colors.CYAN}▶ Ejecutando {label}...{Colors.ENDC}\n")
+                try:
+                    result = subprocess.run(cmd, cwd=BASE_DIR)
+                    if result.returncode == 0:
+                        print(f"\n{Colors.GREEN}✅ {label} completado.{Colors.ENDC}")
+                    else:
+                        print(f"\n{Colors.RED}✗ {label} falló (exit {result.returncode}){Colors.ENDC}")
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            elif option == "4":
+                print(f"\n{Colors.BOLD}Ingrese los argumentos completos para el script:{Colors.ENDC}")
+                print(f"{Colors.DIM}Ej: --repos all --emit-json  |  --repos repo1,repo2 --keep 3 --apply --yes{Colors.ENDC}")
+                print(f"{Colors.BOLD}Args:{Colors.ENDC} ", end="")
+                cli_args = input().strip()
+                if not cli_args:
+                    print(f"{Colors.YELLOW}Sin argumentos. Cancelando...{Colors.ENDC}")
+                    input("\nPresione Enter para continuar...")
+                    continue
+                cmd = [str(venv_python), str(script_path)] + cli_args.split()
+                print(f"\n{Colors.CYAN}▶ Ejecutando: {' '.join(cmd[:3])} ...{Colors.ENDC}\n")
+                try:
+                    result = subprocess.run(cmd, cwd=BASE_DIR)
+                    if result.returncode == 0:
+                        print(f"\n{Colors.GREEN}✅ Completado exitosamente.{Colors.ENDC}")
+                    else:
+                        print(f"\n{Colors.RED}✗ Falló (exit {result.returncode}){Colors.ENDC}")
+                except Exception as e:
+                    print(f"{Colors.FAIL}Error al ejecutar: {e}{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
+            else:
+                print(f"{Colors.RED}❌ Opción no válida.{Colors.ENDC}")
+                input("\nPresione Enter para continuar...")
+                continue
+
     # ── Caso especial: Pipeline CD Template (tool 46) ──────────────────────────
     if tool_key == "46":
         while True:
@@ -2733,6 +2830,10 @@ def run_tool(tool_key: str):
         print(f"{Colors.BOLD}¿Confirmar abandono sin preguntar de nuevo? (s/n) [n]:{Colors.ENDC} ", end="")
         if input().strip().lower() == "s":
             extra.append("--yes")
+
+    if "--pattern" in tool_args:
+        val = prompt("Prefijo de ramas a evaluar", default="hotfix")
+        extra += ["--pattern", val or "hotfix"]
 
     if "--debug" in tool_args:
         print(f"{Colors.BOLD}¿Modo debug? (s/n) [n]:{Colors.ENDC} ", end="")

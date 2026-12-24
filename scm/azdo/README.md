@@ -1,6 +1,6 @@
 # Azure DevOps Tools — SCM Toolbox
 
-**47 herramientas Python** para auditoría, análisis y gestión de pipelines, políticas de ramas y pull requests en **Azure DevOps**. Incluye **Pipeline Updater Template (Tool 41)** y **Pipeline Rollback** con 3 métodos de restauración. Todas las herramientas usan la API REST de AzDO v7.2 con autenticación por PAT y ofrecen salida enriquecida en consola (Rich). **Todas generan siempre JSON + HTML en `outcome/`** (ver [Salida por defecto](#salida-por-defecto-json--html)); formatos extra vía `--output` en CLI directa.
+**48 herramientas Python** para auditoría, análisis y gestión de pipelines, políticas de ramas y pull requests en **Azure DevOps**. Incluye **Pipeline Updater Template (Tool 41)** y **Pipeline Rollback** con 3 métodos de restauración. Todas las herramientas usan la API REST de AzDO v7.2 con autenticación por PAT y ofrecen salida enriquecida en consola (Rich). **Todas generan siempre JSON + HTML en `outcome/`** (ver [Salida por defecto](#salida-por-defecto-json--html)); formatos extra vía `--output` en CLI directa.
 
 ---
 
@@ -8,12 +8,13 @@
 
 ```
 devsecops-toolbox/scm/azdo/
-├── tools.py                       # Launcher interactivo unificado (47 herramientas)
+├── tools.py                       # Launcher interactivo unificado (48 herramientas)
 ├── azdo_pr_master_checker.py      # Herramienta 1 — PRs hacia master + validación CD
 ├── azdo_pr_pipeline_analyzer.py   # Herramienta 1b — Análisis PRs multi-rama + CD + releases
 ├── azdo_pr_abandoner.py           # Opción 53 — Abandonar PRs por IDs (csv)
 ├── azdo_secret_yaml_manager.py    # Opción 54 — Secret.yaml Manager (crea/valida secret.yaml en properties)
 ├── azdo_branches_to_delete.py     # Opción 55 — JSON branches_to_delete (rama → commit_id)
+├── azdo_release_branch_cleanup.py # Opción 59 — Retención de ramas release/release-* (keep N, borra antiguas)
 ├── azdo_branch_policy_checker.py  # Herramienta 2 — Auditoría de políticas de ramas
 ├── azdo_release_cd_health.py      # Herramienta 3 — Score de salud de Release Pipelines
 ├── azdo_pipeline_drift.py         # Herramienta 4 — Detección de drift en pipelines CD
@@ -135,6 +136,7 @@ Edita `scm/config.json` con tus valores reales. **Este archivo está en `.gitign
 | `azdo_task_validator` | `Release (Read, Write)` · `Build (Read)` · `Variable Groups (Read)` · `Code (Read)` |
 | `scan_pipeline_logs` | `Build (Read)` |
 | `scan_repos_vulnerabilities` | `Code (Read)` |
+| `azdo_release_branch_cleanup` | `Code (Read & Write)` |
 
 > Un PAT con `Code (Read)` + `Release (Read, Write)` + `Build (Read)` + `Variable Groups (Read)` + `Project and Team (Read)` cubre **todas** las herramientas.
 
@@ -247,6 +249,7 @@ outcome/
 | 52 | 🔧 Update Pipelines | SCM Validator Remediator | `scm_validator_remediator.py` |
 | 54 | 🚀 Releases & CD | Secret.yaml Manager | `azdo_secret_yaml_manager.py` |
 | 55 | 🔒 Políticas | Branches To Delete Resolver | `azdo_branches_to_delete.py` |
+| 59 | 🔒 Políticas | Release Branch Cleanup | `azdo_release_branch_cleanup.py` |
 | 56 | 🚀 Releases & CD | Release Profile Generator | `azdo_release_profile_generate.py` |
 | 57 | 🚀 Releases & CD | Release Profile Check | `azdo_release_profile_check.py` |
 | 58 | 🆙 Update Pipeline | CI YAML Updater (local) | `azdo_ci_yaml_update.py` |
@@ -2152,6 +2155,106 @@ Tests: `scm/tests/unit/test_azdo_ci_yaml_update.py` (24).
 
 ---
 
+### 25 · Release Branch Cleanup — opción 59
+
+`azdo_release_branch_cleanup.py` aplica una política de retención sobre las
+ramas `release/release-*` de cada repositorio del proyecto: las lista de
+**mayor a menor** (orden natural/semver — `1.0.10` > `1.0.9`), conserva las N
+más nuevas (`--keep`, default 2) y elimina las más antiguas vía **Update Refs
+API** (`POST …/refs` con `newObjectId = 0000…`, un batch por repo).
+
+```
+release/release-1.0.7  ┐ conservadas (--keep 2)
+release/release-1.0.6  ┘
+release/release-1.0.5  ┐ eliminadas
+release/release-1.0.0  ┘
+```
+
+#### Flujo
+
+1. `GET _apis/git/repositories` → scope `--repos`: `all` (default) o nombres
+   separados por coma (exacto case-insensitive o substring único).
+2. `GET …/repositories/{id}/refs?filter=heads/<pattern>` → una llamada por
+   repo, en paralelo (`--workers`, default 16).
+3. Ranking descendente por orden natural; las primeras `keep` se conservan;
+   `isLocked` y el `defaultBranch` fuera del keep se **omiten** y el resto
+   queda marcado para borrar.
+4. **Dry-run por defecto** — muestra la tabla keep/delete sin tocar nada.
+   `--apply` pide confirmación (`--yes` la omite) y borra en un solo POST por
+   repo con `oldObjectId` = commit actual.
+5. `--emit-json` genera los JSON `branches_to_delete` **más** el reporte:
+   - `branches_to_delete_<ts>.json` — formato puro de la **opción 55**
+     (`{organization, project, repositories:[{name, branches_to_delete:
+     [{name, commit_id}]}]}`), entrada directa del procesador de borrado
+     / Update Refs API. `--out` fija el nombre base. Si los repos superan
+     `--chunk-size` (default **100**, 0 = un solo archivo) se divide en
+     `branches_to_delete_<ts>_part<N>.json` — máx. N repos por parte, cada
+     una un input válido para el procesador.
+   - `release_branch_cleanup_summary_<ts>.json` (o `<stem>_summary.json`
+     junto a `--out`) — reporte completo: `{organization, project, pattern,
+     keep, summary:{repos_scanned, repos_with_pattern, repos_in_payload,
+     branches_found, branches_kept, branches_skipped, branches_to_delete},
+     repositories:[{name, branches_found, branches_detail:[{rank, name,
+     action, commit_id}], branches_to_delete:[...]}]}`.
+   Además imprime el `summary` en consola junto al panel de resumen.
+   (El detalle va en `branches_detail`, nunca `branches`, para no romper
+   el parser de la opción 55.)
+6. Reporte Rich + export `outcome/release_branch_cleanup_<ts>.{json,html}`.
+
+En el launcher (`tools.py`, opción 59) hay submenú: **[1]** dry-run,
+**[2]** borrado real, **[3]** generar los JSON (branches_to_delete formato
+opción 55, particionado en archivos de N repos — pregunta el tamaño,
+default 100 — + reporte completo con summary), **[4]** CLI.
+
+#### Argumentos
+
+| Argumento | Requerido | Default | Descripción |
+|---|---|---|---|
+| `--pat` | — | `azdo.pat` en config.json | PAT con permiso `Code (Read & Write)` |
+| `--org` / `-g` | — | `https://dev.azure.com/Coppel-Retail` | URL de la organización |
+| `--project` / `-p` | — | `Cadena_de_Suministros` | Nombre del proyecto |
+| `--repos` / `-r` | — | `all` (se pregunta) | `all`/`todos`/`*` o nombres csv |
+| `--pattern` | — | `release/release-` | Prefijo de ramas a evaluar |
+| `--keep` / `-k` | — | `2` | Ramas más nuevas a conservar |
+| `--workers` / `-w` | — | `16` | Workers del escaneo paralelo |
+| `--apply` | — | `false` | Ejecuta el borrado real |
+| `--yes` / `-y` | — | `false` | Omite la confirmación del borrado |
+| `--emit-json` | — | `false` | Emite los JSON `branches_to_delete` (formato opción 55) + reporte completo del escaneo, sin borrar |
+| `--out` / `-o` | — | `outcome/` | Ruta base del JSON `branches_to_delete` (el summary va como `<stem>_summary.json`) |
+| `--chunk-size` | — | `100` | Repos por archivo `branches_to_delete`; si se supera genera `_part1/_part2/...` (0 = un solo archivo) |
+| `--quiet` | — | `false` | No imprimir la tabla detallada ni el JSON |
+
+#### Uso
+
+```bash
+# Dry-run sobre todos los repos del proyecto
+python azdo_release_branch_cleanup.py
+
+# Dry-run solo en dos repos (nombres separados por coma)
+python azdo_release_branch_cleanup.py --repos "ps-om-com-x,wms-front"
+
+# Borrado real conservando 3 ramas (pide confirmación)
+python azdo_release_branch_cleanup.py --keep 3 --apply
+
+# Sin confirmación (CI / scripts)
+python azdo_release_branch_cleanup.py --apply --yes
+
+# Generar los JSON: branches_to_delete (input opción 55 / Update Refs API,
+# particionado en archivos de 100 repos) + reporte completo con summary
+python azdo_release_branch_cleanup.py --emit-json
+
+# Partición custom: archivos de 50 repos; 0 = un solo archivo
+python azdo_release_branch_cleanup.py --emit-json --chunk-size 50
+```
+
+Permisos PAT: `Code (Read & Write)` (`Code (Read)` basta para dry-run y
+`--emit-json`). Tests: `scm/tests/unit/test_azdo_release_branch_cleanup.py` (30).
+
+Exit code: `0` ok (dry-run o borrado sin errores), `1` algún borrado falló,
+`2` error de config/args.
+
+---
+
 ## API REST de Azure DevOps
 
 | Recurso | Versión API |
@@ -2240,6 +2343,11 @@ API Reference: [Azure DevOps REST API v7.2](https://learn.microsoft.com/en-us/re
 
 | Fecha | Versión | Cambio | Archivos afectados |
 |---|---|---|---|
+| 2026-12-23 | 1.9.148 | **Opción 59: partición de `branches_to_delete` en archivos de N repos** — nuevo `--chunk-size` (default **100**, 0 = un solo archivo): si los repos del payload superan el tamaño se generan `branches_to_delete_<ts>_part<N>.json` (o `<out_stem>_part<N>.json` con `--out`), máx. N repos por parte, cada una con el schema puro de la opción 55 — input independiente del procesador de borrado. El submenú opción 3 pregunta "Repositorios por archivo JSON" (default 100). `write_emit_files` ahora devuelve la lista de paths de borrado + el summary. cleanup v1.0.4, tools v1.8.65. Tests: +4 (30) | `scm/azdo/azdo_release_branch_cleanup.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_release_branch_cleanup.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
+| 2026-12-23 | 1.9.147 | **Opción 59: `--emit-json` ahora escribe 2 archivos** — `write_emit_files` genera `branches_to_delete_<ts>.json` (formato **puro** opción 55, `build_delete_payload`, input directo del procesador de borrado / Update Refs API; `--out` fija su ruta) **y** `release_branch_cleanup_summary_<ts>.json` (o `<stem>_summary.json` junto a `--out`) con el reporte completo (metadata + `summary` de conteos + `branches_detail` por repo). Además imprime el `summary` JSON en consola antes del panel. cleanup v1.0.3. Tests: +4 (26) | `scm/azdo/azdo_release_branch_cleanup.py`, `scm/tests/unit/test_azdo_release_branch_cleanup.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
+| 2026-12-23 | 1.9.146 | **Opción 59: `--emit-json` con reporte completo + summary en consola** — `build_cleanup_payload` reemplaza `build_delete_payload`: el JSON ahora trae metadata (`organization`, `project`, `pattern`, `keep`), `summary` con conteos (`repos_scanned`, `repos_with_pattern`, `repos_in_payload`, `branches_found`, `branches_kept`, `branches_skipped`, `branches_to_delete`) y por repo `branches_found` + `branches_detail[{rank, name, action, commit_id}]` (lista ordenada mayor→menor con la acción de cada rama); `branches_to_delete` conserva el schema de la opción 55 (el detalle va en `branches_detail`, nunca `branches` — la opción 55 la leería como strings y fallaría). Test nuevo verifica compat con `normalize_spec` de la 55. Modo emit ahora imprime el resumen con conteos de repos/ramas. cleanup v1.0.2. Tests: +2 (22) | `scm/azdo/azdo_release_branch_cleanup.py`, `scm/tests/unit/test_azdo_release_branch_cleanup.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
+| 2026-12-23 | 1.9.145 | **Opción 59: submenú + `--emit-json` (JSON formato opción 55)** — la opción 59 pasa de prompts genéricos a submenú en el launcher: **[1]** dry-run, **[2]** borrado real, **[3]** generar JSON `branches_to_delete` (`{organization, project, repositories:[{name, branches_to_delete:[{name, commit_id}]}]}` — mismo schema de la opción 55, reutilizable como su `--input`), **[4]** CLI directa. Nuevo flag `--emit-json` + `--out` en el script: con las ramas marcadas `delete` emite `outcome/branches_to_delete_<ts>.json`. Fix adicional: bootstrap UTF-8 de stdout/stderr (los emojis rompían en consolas cp1252/pipe). release_branch_cleanup v1.0.1, tools v1.8.64. Tests: +3 (20) | `scm/azdo/azdo_release_branch_cleanup.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_release_branch_cleanup.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
+| 2026-12-23 | 1.9.144 | **Nueva opción 59 (azdo): Release Branch Cleanup** — `azdo_release_branch_cleanup.py` aplica retención sobre ramas `release/release-*` por repo: las lista de mayor a menor (orden natural/semver), conserva las N más nuevas (`--keep`, default 2) y elimina las antiguas vía Update Refs API (`POST …/refs` `newObjectId=0000…`, un batch por repo). Scope `--repos all` (default) o nombres csv (exacto/substring único); protege `isLocked` y `defaultBranch`; **dry-run por defecto**, `--apply` con confirmación (`--yes` la omite); escaneo paralelo `--workers`; export JSON+HTML. Complementa la opción 55 (que solo genera el JSON de borrado). Launcher con prompts para repos/pattern/keep/apply/yes. release_branch_cleanup v1.0.0, tools v1.8.63. Tests: +17 | `scm/azdo/azdo_release_branch_cleanup.py`, `scm/azdo/tools.py`, `scm/tests/unit/test_azdo_release_branch_cleanup.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-22 | 1.9.143 | **Opción 58: summary + comentario de commit al final** — tras procesar los archivos, genera `outcome/ci_yaml_update_<ts>.md` (modo, repo, tabla por archivo con líneas removidas/harbor, no-encontrados, errores) e imprime en consola el comentario de commit sugerido (`chore(ci-yaml): remover bloque scArtifactRegistry ... y harborProject='cadena_de_suministros' en N archivo(s)` + body con stats por archivo), listo para copiar al commitear en el repo de pipelines. ci_yaml_update v1.0.2. Tests: +4 (24) | `scm/azdo/azdo_ci_yaml_update.py`, `scm/tests/unit/test_azdo_ci_yaml_update.py`, `scm/azdo/README.md`, `scm/README.md`, `README.version.md`, `README.md`, `VERSION` |
 | 2026-12-21 | 1.9.142 | **Setup wizard: no corrompe azdo ni falso-error por secciones skippeadas** — `AzdoStep` re-pregunta la org si queda vacía (Enter generaba `organization_url = "https://dev.azure.com/"` roto — raíz del fallo "no se pudieron obtener repositorios") y `validate` la rechaza; `ConfigValidator` ignora placeholders `<TU_*>` en dicts `enabled: false` (secciones skippeadas y sub-features como notifications) y además valida que `azdo.organization_url` traiga nombre de org; al hacer skip de un paso opcional la sección queda `enabled: false` (antes quedaba enabled con placeholders y el resumen mostraba ✅ engañoso, p.ej. AWS). setup v1.8.34. Tests: +5 (76) | `scm/setup/steps/azdo_step.py`, `scm/setup/wizard.py`, `scm/setup/validators/config_validator.py`, `scm/setup/test_setup_wizard.py`, `scm/setup/__init__.py` |
 | 2026-12-21 | 1.9.141 | **Fix org malformada en config ("https://dev.azure.com/" sin nombre)** — `ask_common_params` (launcher) y `azdo_branches_to_delete.load_config` reconstruyen la URL con `azdo.organization` cuando `organization_url` no trae org; opción 55 fallaba con "no se pudieron obtener repositorios" por URL `dev.azure.com//<proyecto>`. El valor real en config.json también corregido a `Coppel-Retail`. tools v1.8.62, branches_to_delete v1.0.1 | `scm/azdo/tools.py`, `scm/azdo/azdo_branches_to_delete.py` |
